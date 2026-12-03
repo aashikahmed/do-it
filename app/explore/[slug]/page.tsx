@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { TrackView } from "@/components/track-view";
 import { cardOf, ideaById, ideaBySlug, publicIdea, slugOf } from "@/lib/explore/catalog";
 import { IDEAS } from "@/lib/explore/ideas";
 import { IdeaView } from "./idea-view";
@@ -28,5 +29,10 @@ async function IdeaPage({ params }: { params: PageProps<"/explore/[slug]">["para
   const { slug } = await params;
   const idea = ideaBySlug(slug);
   if (!idea) notFound();
-  return <IdeaView idea={publicIdea(idea)} slug={slug} next={idea.next.slice(0, 3).map((id) => cardOf(ideaById(id)!))} />;
+  return (
+    <>
+      <IdeaView idea={publicIdea(idea)} slug={slug} next={idea.next.slice(0, 3).map((id) => cardOf(ideaById(id)!))} />
+      <TrackView name="idea_view" idea={idea.id} />
+    </>
+  );
 }

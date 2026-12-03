@@ -17,7 +17,9 @@ self.addEventListener("push", (event) => {
     badge: "/icons/badge",
     tag: data.tag || undefined,
     renotify: !!data.tag,
-    data: { url: data.url || "/" },
+    // Chrome on Android and Windows show it under the text; Apple and Firefox leave it out
+    image: data.image || undefined,
+    data: { url: data.url || "/", announce: data.announce || null },
   };
   event.waitUntil(
     Promise.all([
@@ -29,26 +31,31 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href;
-  event.waitUntil(
-    (async () => {
-      const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const client of all) {
-        if (new URL(client.url).origin === self.location.origin) {
-          try {
-            const focused = await client.focus();
-            // navigate() only works on clients this worker controls
-            if (focused && "navigate" in focused && (await focused.navigate(url))) return;
-            focused.postMessage({ type: "open", url });
-            return;
-          } catch {
-            break;
-          }
+  const data = event.notification.data || {};
+  const url = new URL(data.url || "/", self.location.origin).href;
+  // an announcement: count the open (as whoever is signed in here). Not awaited before opening the window,
+  // which has to happen while the tap still counts as one.
+  const opened = data.announce
+    ? fetch("/api/announce/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: data.announce }) }).catch(() => {})
+    : Promise.resolve();
+  const open = (async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of all) {
+      if (new URL(client.url).origin === self.location.origin) {
+        try {
+          const focused = await client.focus();
+          // navigate() only works on clients this worker controls
+          if (focused && "navigate" in focused && (await focused.navigate(url))) return;
+          focused.postMessage({ type: "open", url });
+          return;
+        } catch {
+          break;
         }
       }
-      await self.clients.openWindow(url);
-    })(),
-  );
+    }
+    await self.clients.openWindow(url);
+  })();
+  event.waitUntil(Promise.all([open, opened]));
 });
 
 // ───────────────────────── no connection ─────────────────────────

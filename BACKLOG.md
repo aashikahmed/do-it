@@ -100,6 +100,14 @@ A one-line summary with Edit on "Now bring someone in", since the create flow ne
 
 ## Shipped or dropped
 
+### Count Explore visits
+Added 2026-12-04 · `shipped` (with announcements, the Announce page in admin)
+
+`ui_events` logs `explore_open` (any Explore page) and `idea_view` (per idea), once per browser session, signed-in people only. The admin Ideas page shows the last 30 days as people: opened Explore, looked at an idea, started a pact from one, and the most looked-at ideas. Totals only, never who looked at what.
+
+Open questions:
+- Signed-out visitors (shared idea links) aren't counted. Worth an anonymous count?
+
 ### Edit a pact
 Added 2026-11-25 · `in progress`
 
