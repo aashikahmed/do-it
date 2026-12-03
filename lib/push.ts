@@ -8,6 +8,10 @@ export interface PushPayload {
   url: string;
   /** notifications with the same tag replace each other on the device */
   tag?: string;
+  /** a wide picture (2:1) under the text. Chrome on Android and Windows show it; Apple and Firefox don't */
+  image?: string;
+  /** the announcement this is (tapping it logs an open) */
+  announce?: number;
 }
 
 let configured = false;

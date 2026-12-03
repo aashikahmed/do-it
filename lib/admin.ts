@@ -495,18 +495,40 @@ export async function getHealth() {
 
 // ---------- ideas ----------
 
-/** What people suggested for Explore, newest first, and which ideas pacts have started from. */
+/** What people suggested for Explore, newest first, which ideas pacts have started from, and how far people get. */
 export async function getIdeas() {
   const me = await requireAdmin();
   const admin = createAdminClient();
-  const [tz, suggested, started] = await Promise.all([
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const [tz, suggested, started, views] = await Promise.all([
     viewerTz(me.userId),
     admin.from("idea_suggestions").select("id,text,created_at,profile:profiles(id,display_name)").order("created_at", { ascending: false }).limit(200),
-    fetchAll<{ idea_id: string; idea_level: string | null }>(() => admin.from("pacts").select("idea_id,idea_level").not("idea_id", "is", null).order("id")),
+    fetchAll<{ idea_id: string; created_by: string; created_at: string }>(() =>
+      admin.from("pacts").select("idea_id,created_by,created_at").not("idea_id", "is", null).order("id"),
+    ),
+    fetchAll<{ user_id: string; name: string; idea_id: string | null }>(() =>
+      admin.from("ui_events").select("user_id,name,idea_id").in("name", ["explore_open", "idea_view"]).gte("created_at", since).order("id"),
+    ),
   ]);
-  for (const r of [suggested, started]) if (r.error) throw new Error(r.error.message);
+  for (const r of [suggested, started, views]) if (r.error) throw new Error(r.error.message);
   const counts = new Map<string, number>();
   for (const p of started.data ?? []) counts.set(p.idea_id, (counts.get(p.idea_id) ?? 0) + 1);
+
+  // last 30 days, in people: opened Explore, looked at an idea, started a pact from one
+  const opened = new Set<string>();
+  const looked = new Set<string>();
+  const lookedAt = new Map<string, Set<string>>();
+  for (const v of views.data ?? []) {
+    if (v.name === "explore_open") opened.add(v.user_id);
+    else if (v.idea_id) {
+      looked.add(v.user_id);
+      const who = lookedAt.get(v.idea_id) ?? new Set<string>();
+      who.add(v.user_id);
+      lookedAt.set(v.idea_id, who);
+    }
+  }
+  const startedRecently = new Set((started.data ?? []).filter((p) => Date.parse(p.created_at) >= Date.parse(since)).map((p) => p.created_by));
+
   return {
     tz,
     now: Date.now(),
@@ -518,5 +540,83 @@ export async function getIdeas() {
       whoId: s.profile?.id ?? null,
     })),
     started: [...counts].map(([id, n]) => ({ id, n, title: ideaById(id)?.title ?? id })).sort((a, b) => b.n - a.n),
+    funnel: { opened: opened.size, looked: looked.size, started: startedRecently.size },
+    mostViewed: [...lookedAt]
+      .map(([id, who]) => ({ id, people: who.size, started: counts.get(id) ?? 0, title: ideaById(id)?.title ?? id }))
+      .sort((a, b) => b.people - a.people || b.started - a.started)
+      .slice(0, 10),
+  };
+}
+
+// ---------- announce ----------
+
+export interface AnnouncementRow {
+  id: number;
+  title: string;
+  body: string;
+  url: string;
+  image: string | null;
+  at: string;
+  people: number;
+  sent: number;
+  failed: number;
+  /** people who tapped it */
+  opened: number;
+  /** of those, who started a pact within 2 weeks of tapping */
+  started: number;
+}
+
+const APPLE_PUSH = /^https:\/\/[^/]*push\.apple\.com\//;
+
+/** Who an announcement would reach right now, and how the ones already sent did. */
+export async function getAnnounce() {
+  const me = await requireAdmin();
+  const b = await base();
+  const [rows, opens] = await Promise.all([
+    b.admin.from("announcements").select("id,title,body,url,image,created_at,people,sent,failed").order("created_at", { ascending: false }).limit(50),
+    fetchAll<{ user_id: string; announcement_id: number; created_at: string }>(() =>
+      b.admin.from("ui_events").select("user_id,announcement_id,created_at").eq("name", "announce_open").order("id"),
+    ),
+  ]);
+  if (rows.error) throw new Error(rows.error.message);
+  if (opens.error) throw new Error(opens.error.message);
+
+  // first tap per person per announcement
+  const firstOpen = new Map<number, Map<string, number>>();
+  for (const o of opens.data) {
+    const m = firstOpen.get(o.announcement_id) ?? new Map<string, number>();
+    const at = Date.parse(o.created_at);
+    if (!m.has(o.user_id) || at < m.get(o.user_id)!) m.set(o.user_id, at);
+    firstOpen.set(o.announcement_id, m);
+  }
+  const startedAfter = (user: string, at: number) =>
+    b.bundles.some((x) => {
+      const made = Date.parse(x.pact.created_at);
+      return x.pact.created_by === user && made >= at && made <= at + 14 * 86_400_000;
+    });
+
+  const people = new Set(b.subs.map((s) => s.user_id));
+  const apple = b.subs.filter((s) => APPLE_PUSH.test(s.endpoint)).length;
+  return {
+    tz: await viewerTz(me.userId),
+    now: Date.now(),
+    myDevices: b.devices.get(me.userId) ?? 0,
+    audience: { people: people.size, devices: b.subs.length, apple, other: b.subs.length - apple },
+    sent: (rows.data ?? []).map((r): AnnouncementRow => {
+      const opened = firstOpen.get(r.id) ?? new Map<string, number>();
+      return {
+        id: r.id,
+        title: r.title,
+        body: r.body,
+        url: r.url,
+        image: r.image,
+        at: r.created_at,
+        people: r.people,
+        sent: r.sent,
+        failed: r.failed,
+        opened: opened.size,
+        started: [...opened].filter(([u, at]) => startedAfter(u, at)).length,
+      };
+    }),
   };
 }
