@@ -11,6 +11,42 @@ Ideas, deferred work and half-formed thoughts, kept for later. Nothing here is a
 
 ## Ideas
 
+### Quests: turn a big goal into pacts
+Added 2026-11-28, named 2026-11-29 · `shaping` · high priority
+
+Proposal (research, screens, data model, build order, open decisions): https://claude.ai/artifact/GZMqbFjLK9Kcr2EcvFW2GS
+
+People get excited about goals ("become a better basketball player", "become an AI engineer"), not about "4 pages a day". A guided brainstorm, by chat or voice, takes something vague and keeps asking until it's measurable: shooting percentage, dunking, being more explosive (measured how?). Then it splits it OKR-style: the goal is the objective, a few key results get you there, and each key result is driven by one or more pacts with a small daily or weekly target (3 days a week, 4 pages a day). The pacts are grouped under the goal, so you see "Level up basketball" with its reading, practice and project pacts together, and finishing them is how you reach it.
+
+First thoughts:
+- Keep three layers apart. A key result is an outcome you check now and then (vertical jump, shooting % over 50 shots). A pact is the habit that moves it (jump training 3 days a week). Pacts stay what they are; the goal and its key results sit on top.
+- Named "Quest" (2026-11-29): fits level-up and Explore's levels.
+- Next step: a dedicated session for the product vision and direction, then build it feature by feature.
+- Ground the suggestions in the Explore catalog first (ideas, levels, `levelDraft()`, `createInput()`), and only invent a pact when nothing fits, so most of it reuses what's checked and tested.
+- Needs an LLM (Claude API), which the app doesn't use yet: cost per conversation, rate limits, and the same rules as Explore (no weight, calories, fasting or daily hard training).
+
+Open questions:
+- Where it lives: a door inside Explore ("Start from a goal"), or does it become Explore's front door with the catalog underneath?
+- Chat first and voice later, or voice from day one?
+- Is a goal personal while its pacts are shared with different friends, or can friends join a whole goal?
+- Do key results get their own measurements (a monthly "test yourself") or stay a label over the pacts?
+- What happens when a pact in a goal ends: go again, level up, or does the goal suggest the next one?
+- Rounds and "Go again" already chain pacts; does a goal reuse that or replace it?
+
+### Spotters: a pact of your own, with someone watching
+Added 2026-11-29 · `shaping`
+
+Proposal (research, what a spotter does, how it fits, build order, decisions): https://claude.ai/artifact/1PUf1AJKExvEFhTx5oued9
+
+Not every goal needs a partner doing it too. A solo pact can invite a spotter: someone who doesn't check in or count toward the chain, but sees your progress and is there at the moments you'd quit (a day on the line, paused, a craving on a break pact, the end of the week). "Keep an eye on me" is a smaller ask than "do this with me", so it opens do-it to goals no friend shares. Later, a spotter can back a whole quest.
+
+First thoughts:
+- The main risk is spotter fatigue: keen in week one, gone by week three. Pushes only at moments that matter, a weekly report as the core ritual, and a check when a spotter goes quiet.
+- Keep spotters in their own table (`pact_spotters`), out of `pact_members`, so no chain query can count them.
+- Test first with no build: a "Send your week" WhatsApp summary on solo pacts.
+
+Open questions: in the proposal's Decisions table (name, solo only, how many, account needed, misses visible, break-pact privacy, freezes, leaving quietly).
+
 ### I'm away
 Added 2026-11-19 · `idea`
 
