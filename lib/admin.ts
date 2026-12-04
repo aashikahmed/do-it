@@ -573,7 +573,7 @@ export async function getAnnounce() {
   const me = await requireAdmin();
   const b = await base();
   const [rows, opens] = await Promise.all([
-    b.admin.from("announcements").select("id,title,body,url,image,created_at,people,sent,failed").order("created_at", { ascending: false }).limit(50),
+    b.admin.from("announcements").select("id,title,body,url,image,created_at,send_at,sent_at,people,sent,failed").order("created_at", { ascending: false }).limit(50),
     fetchAll<{ user_id: string; announcement_id: number; created_at: string }>(() =>
       b.admin.from("ui_events").select("user_id,announcement_id,created_at").eq("name", "announce_open").order("id"),
     ),
@@ -602,7 +602,11 @@ export async function getAnnounce() {
     now: Date.now(),
     myDevices: b.devices.get(me.userId) ?? 0,
     audience: { people: people.size, devices: b.subs.length, apple, other: b.subs.length - apple },
-    sent: (rows.data ?? []).map((r): AnnouncementRow => {
+    scheduled: (rows.data ?? [])
+      .filter((r) => !r.sent_at)
+      .map((r) => ({ id: r.id as number, title: r.title as string, body: r.body as string, url: r.url as string, image: r.image as string | null, at: r.send_at as string }))
+      .sort((x, y) => Date.parse(x.at) - Date.parse(y.at)),
+    sent: (rows.data ?? []).filter((r) => r.sent_at).map((r): AnnouncementRow => {
       const opened = firstOpen.get(r.id) ?? new Map<string, number>();
       return {
         id: r.id,
@@ -610,13 +614,14 @@ export async function getAnnounce() {
         body: r.body,
         url: r.url,
         image: r.image,
-        at: r.created_at,
+        at: r.sent_at,
         people: r.people,
         sent: r.sent,
         failed: r.failed,
         opened: opened.size,
         started: [...opened].filter(([u, at]) => startedAfter(u, at)).length,
       };
-    }),
+    })
+      .sort((x, y) => Date.parse(y.at) - Date.parse(x.at)),
   };
 }

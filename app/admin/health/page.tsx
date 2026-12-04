@@ -21,6 +21,7 @@ const KINDS: [string, string][] = [
   ["break_morning", "Break-pact mornings"],
   ["finished", "“You finished”"],
   ["paused", "Pause notices"],
+  ["announce", "Announcements"],
 ];
 
 async function Health() {

@@ -3,6 +3,8 @@ import { getAnnounce } from "@/lib/admin";
 import { ago, dateTime } from "@/lib/admin-format";
 import { Card, PageTitle, Skeleton } from "../ui";
 import { AnnounceForm } from "./announce-form";
+import { CancelScheduled } from "./cancel-scheduled";
+import { LocalWhen } from "./local-when";
 
 export const metadata = { title: "Announce" };
 
@@ -22,10 +24,33 @@ async function Announce() {
     <>
       <PageTitle>Announce</PageTitle>
       <p className="-mt-2 max-w-[640px] text-[16px] text-ink-2">
-        One push to everyone with alerts on, for a new feature or a moment in the year. Send it to yourself first, then to everyone. Keep it rare: every push spends a little of the
+        One push to everyone with alerts on, for a new feature or a moment in the year. Send it to yourself first, then to everyone, now or at a time you pick. Keep it rare: every push spends a little of the
         attention reminders need.
       </p>
       <AnnounceForm audience={a.audience} myDevices={a.myDevices} />
+      {a.scheduled.length > 0 && (
+        <Card className="border-blue">
+          <h2 className="mb-1 text-[18px] font-bold">Scheduled</h2>
+          <ul className="divide-y divide-mist">
+            {a.scheduled.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 py-3.5">
+                <div className="min-w-0 max-w-[560px]">
+                  <p className="min-h-[22px] text-[15px] font-bold text-blue">
+                    <LocalWhen iso={s.at} />
+                  </p>
+                  <p className="font-bold">{s.title}</p>
+                  <p className="text-[15px] text-ink-2">{s.body}</p>
+                  <p className="mt-1 text-[13px] text-ink-3">
+                    opens {s.url}
+                    {s.image ? " · with a picture" : ""} · goes to whoever has alerts on then
+                  </p>
+                </div>
+                <CancelScheduled id={s.id} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card>
         <h2 className="mb-1 text-[18px] font-bold">Sent</h2>
         {a.sent.length === 0 ? (

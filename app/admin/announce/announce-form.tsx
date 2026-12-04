@@ -11,6 +11,18 @@ type Audience = { people: number; devices: number; apple: number; other: number 
 const EMPTY: AnnounceInput = { title: "", body: "", url: "/explore", image: "" };
 const field = "w-full rounded-[14px] border border-line bg-paper px-3.5 py-3 text-[16px] font-medium text-ink outline-none focus:border-blue";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourText = (h: number) => `${String(h).padStart(2, "0")}:00`;
+/** tomorrow, on this device's calendar, as YYYY-MM-DD */
+function tomorrow() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** a day and hour on this device's clock, as an instant ("2026-12-05T10:00" without a zone is local time) */
+const instant = (day: string, hour: number) => new Date(`${day}T${String(hour).padStart(2, "0")}:00`);
+const whenText = (d: Date) =>
+  new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 
 function said(r: AnnounceResult, toMe: boolean) {
   if (!r.ok) return r.error;
@@ -23,7 +35,12 @@ export function AnnounceForm({ audience, myDevices }: { audience: Audience; myDe
   const router = useRouter();
   const [a, setA] = useState<AnnounceInput>(EMPTY);
   const [tested, setTested] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // what the second step is: nothing yet, "yes, send now", or picking a time
+  const [mode, setMode] = useState<"idle" | "now" | "later">("idle");
+  const [day, setDay] = useState(tomorrow);
+  const [hour, setHour] = useState(10);
+  // when "Send later" was opened: times before it can't be picked (the server checks again)
+  const [laterFrom, setLaterFrom] = useState(0);
   const [status, setStatus] = useState<{ text: string; good: boolean } | null>(null);
   const [badImage, setBadImage] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -35,9 +52,11 @@ export function AnnounceForm({ audience, myDevices }: { audience: Audience; myDe
   const showImage = image.startsWith("/") && badImage !== image;
   const set = (k: keyof AnnounceInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setA((p) => ({ ...p, [k]: e.target.value }));
-    setConfirming(false);
+    setMode("idle");
     setStatus(null);
   };
+  const at = instant(day, hour);
+  const atOk = !Number.isNaN(at.getTime()) && at.getTime() > laterFrom + 60_000;
 
   const test = () =>
     start(async () => {
@@ -47,12 +66,13 @@ export function AnnounceForm({ audience, myDevices }: { audience: Audience; myDe
       setStatus({ text: r.ok && r.sent ? `${said(r, true)} Check it looks right, then send it to everyone.` : said(r, true), good: r.ok && r.sent > 0 });
     });
 
-  const send = () =>
+  const send = (later?: Date) =>
     start(async () => {
       setStatus(null);
-      const r = await sendAnnouncement(a).catch((): AnnounceResult => ({ ok: false, error: "Couldn't reach the server" }));
-      setConfirming(false);
-      setStatus({ text: said(r, false), good: r.ok && r.sent > 0 });
+      const r = await sendAnnouncement(a, later?.toISOString()).catch((): AnnounceResult => ({ ok: false, error: "Couldn't reach the server" }));
+      setMode("idle");
+      if (r.ok && r.scheduledFor) setStatus({ text: `Scheduled for ${whenText(new Date(r.scheduledFor))}, your time. It's in the Scheduled list below.`, good: true });
+      else setStatus({ text: said(r, false), good: r.ok && r.sent > 0 });
       if (r.ok) {
         setA(EMPTY);
         setTested(null);
@@ -128,29 +148,79 @@ export function AnnounceForm({ audience, myDevices }: { audience: Audience; myDe
                 ready ? "border border-line bg-paper text-ink hover:border-blue" : "bg-blue text-white hover:bg-blue-deep"
               }`}
             >
-              {pending && !confirming ? "Sending…" : ready ? "Send me another test" : "Send it to me first"}
+              {pending && mode === "idle" ? "Sending…" : ready ? "Send me another test" : "Send it to me first"}
             </button>
           )}
-          {!confirming ? (
-            <button
-              type="button"
-              disabled={pending || !ready}
-              onClick={() => setConfirming(true)}
-              className="min-h-11 rounded-[14px] bg-ink px-[18px] text-[15px] font-bold text-white hover:bg-black disabled:opacity-40"
-            >
-              Send to everyone
-            </button>
-          ) : (
+          {mode === "idle" && (
             <>
-              <button type="button" disabled={pending} onClick={send} className="min-h-11 rounded-[14px] bg-ember px-[18px] text-[15px] font-bold text-white disabled:opacity-60">
+              <button
+                type="button"
+                disabled={pending || !ready}
+                onClick={() => setMode("now")}
+                className="min-h-11 rounded-[14px] bg-ink px-[18px] text-[15px] font-bold text-white hover:bg-black disabled:opacity-40"
+              >
+                Send to everyone
+              </button>
+              <button
+                type="button"
+                disabled={pending || !ready}
+                onClick={() => {
+                  setLaterFrom(Date.now());
+                  setMode("later");
+                }}
+                className="min-h-11 rounded-[14px] border border-line bg-paper px-[18px] text-[15px] font-bold text-ink hover:border-blue disabled:opacity-40"
+              >
+                Send later
+              </button>
+            </>
+          )}
+          {mode === "now" && (
+            <>
+              <button type="button" disabled={pending} onClick={() => send()} className="min-h-11 rounded-[14px] bg-ember px-[18px] text-[15px] font-bold text-white disabled:opacity-60">
                 {pending ? "Sending…" : `Yes, send to ${plural(audience.people, "person", "people")}`}
               </button>
-              <button type="button" disabled={pending} onClick={() => setConfirming(false)} className="min-h-11 px-3 text-[15px] font-semibold text-ink-2 hover:text-ink">
+              <button type="button" disabled={pending} onClick={() => setMode("idle")} className="min-h-11 px-3 text-[15px] font-semibold text-ink-2 hover:text-ink">
                 Cancel
               </button>
             </>
           )}
         </div>
+        {mode === "later" && (
+          <div className="flex flex-col gap-3 rounded-[16px] bg-mist p-3.5">
+            <div className="flex flex-wrap items-end gap-2.5">
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-semibold text-ink-2">Day</span>
+                <input id="announce-day" type="date" value={day} onChange={(e) => setDay(e.target.value)} className={`${field} !w-auto`} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-semibold text-ink-2">Time</span>
+                <select id="announce-hour" value={hour} onChange={(e) => setHour(Number(e.target.value))} className={`${field} !w-auto`}>
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {hourText(h)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="text-[13px] text-ink-2">
+              Your time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). It goes out with the hourly reminders run, a few minutes after the hour, to whoever has alerts on then. You can cancel it until then.
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={pending || !atOk}
+                onClick={() => send(at)}
+                className="min-h-11 rounded-[14px] bg-ink px-[18px] text-[15px] font-bold text-white hover:bg-black disabled:opacity-40"
+              >
+                {pending ? "Scheduling…" : atOk ? `Schedule for ${whenText(at)}` : "Pick a time that's still ahead"}
+              </button>
+              <button type="button" disabled={pending} onClick={() => setMode("idle")} className="min-h-11 px-3 text-[15px] font-semibold text-ink-2 hover:text-ink">
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <p role="status" className={`-mt-1 text-[14px] font-medium ${status ? (status.good ? "text-ink" : "text-ember") : "text-ink-3"}`}>
           {status?.text ?? (filled && !ready ? "Send it to yourself first. Changing anything means testing again." : "")}
         </p>
