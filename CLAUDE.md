@@ -39,3 +39,17 @@
 - Announce (`/admin/announce`, `announcements`): one push to everyone with alerts on. "Send to everyone" unlocks only after a test to your own devices with the same words; the same title and text can't go out twice within an hour or while one is waiting. "Send later" stores `send_at`; the hourly cron (`sendDueAnnouncements`, `lib/announce-send.ts`) claims due rows by setting `sent_at` where it's null, so a row is never sent twice; `sent_at` null = waiting, cancellable. Pictures (`image`, 2:1, files in `public/announce/`) show on Chrome for Android/Windows only, never Apple. A tap posts to `/api/announce/open` from `sw.js`, logged in `ui_events`.
 - Signals (`ui_events`, `lib/track.ts`): `avatar_tap`, `announce_open`, `explore_open` (any Explore page, via `app/explore/layout.tsx`) and `idea_view`, once per browser session (`logView`), signed-in only. Admin shows totals, never who looked at what. New names need the check constraint and the column grant changed.
 - Admin portal: `/admin`, view-only + test push. Gate = `ADMIN_EMAILS` env (Vercel; never commit an email, the repo is public), checked in `proxy.ts` (404) and again in every `lib/admin.ts` loader / admin server action. Loaders read with the service role, so never export one without `requireAdmin()`.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `aashikahmed/do-it` via `gh` (public repo; BACKLOG.md stays the home for parked ideas). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root (created lazily). See `docs/agents/domain.md`.
