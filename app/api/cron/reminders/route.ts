@@ -4,6 +4,7 @@ import { addDays, diffDays, todayIn } from "@/lib/dates";
 import { computePactState } from "@/lib/streak";
 import { keptCount } from "@/lib/rounds";
 import { sendPush } from "@/lib/push";
+import { sendDueAnnouncements } from "@/lib/announce-send";
 import { fetchAll, type Pact } from "@/lib/data";
 import { capitalize, firstName, listNames, makeUpLabel } from "@/lib/view";
 import { byDeadline, eveningDue, isDaytime, morningDue, pactDeadline, tzFor, zonedTime } from "@/lib/reminders";
@@ -28,6 +29,8 @@ import { weekEvening, weekHeadsUp, weekOutlook, type WeekOutlook } from "@/lib/w
  * otherwise the news about yesterday (everyone made it, or someone had a tough day).
  *
  * "You finished" goes out the morning after the last day, their time (a second day of slack covers missed runs).
+ *
+ * Scheduled announcements (/admin/announce) whose time has come go out first, to everyone with alerts on.
  */
 type M = { pact_id: string; user_id: string; joined_on: string; left_on: string | null; profile: unknown };
 type C = { pact_id: string; user_id: string; day: string; value?: number | null };
@@ -42,7 +45,7 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient();
   const now = new Date();
   // every push this run, by kind, for the admin Health page (cron_runs)
-  const tally: Record<PushKind, number> = { evening: 0, makeup: 0, week: 0, finished: 0, break_morning: 0, paused: 0 };
+  const tally: Record<PushKind, number> = { evening: 0, makeup: 0, week: 0, finished: 0, break_morning: 0, paused: 0, announce: 0 };
   let failed = 0;
   const pushAs =
     (kind: PushKind): typeof sendPush =>
@@ -55,11 +58,21 @@ export async function GET(req: NextRequest) {
 
   let checked = 0;
   let error: string | null = null;
+  // a broken announcement never stops the reminders, and the other way round
+  try {
+    const a = await sendDueAnnouncements(admin, now);
+    tally.announce += a.sent;
+    failed += a.failed;
+  } catch (err) {
+    error = `announcements: ${(err as Error).message || "unknown error"}`;
+    console.error("announcements failed", error);
+  }
   try {
     checked = await remind(admin, now, pushAs);
   } catch (err) {
-    error = (err as Error).message || "unknown error";
-    console.error("reminders failed", error);
+    const msg = (err as Error).message || "unknown error";
+    error = error ? `${error}; ${msg}` : msg;
+    console.error("reminders failed", msg);
   }
   const sent = Object.values(tally).reduce((a, b) => a + b, 0);
   const { error: logError } = await admin.from("cron_runs").insert({
@@ -78,7 +91,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ checked, sent });
 }
 
-type PushKind = "evening" | "makeup" | "week" | "finished" | "break_morning" | "paused";
+type PushKind = "evening" | "makeup" | "week" | "finished" | "break_morning" | "paused" | "announce";
 
 /** One reminder pass. Returns how many pacts it looked at; pushes are counted through `pushAs`. */
 async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pushAs: (kind: PushKind) => typeof sendPush): Promise<number> {
