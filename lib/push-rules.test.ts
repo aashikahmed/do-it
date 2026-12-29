@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, type Day } from "./dates";
-import { goodDaysState, type GoodDaysInput } from "./good-days";
+import { goodDaysState, yesterdayOpen, type GoodDaysInput } from "./good-days";
 import { askText, breakNews, checkinMessages, eveningText, finishedText, grouped, headsUpText, remindersFor, yesterdayText } from "./push-rules";
 import type { CheckinCore, MemberCore, MissCore, PactCore } from "./streak";
 
@@ -132,6 +132,15 @@ describe("break pacts", () => {
     expect(due(quit, 31, people(A), run(A, 1, 29)).yesterday).toEqual([A]);
   });
 
+  it("doesn't push someone who hasn't answered anything yet, though the screens ask them", () => {
+    const mid = at(quit, 5, people(A, B), run(A, 1, 4));
+    expect([yesterdayOpen(mid.g, B), [...mid.r.yesterday]]).toEqual([true, []]);
+    const over = at(quit, 31, people(A, B), run(A, 1, 30));
+    expect([yesterdayOpen(over.g, B), [...over.r.yesterday]]).toEqual([true, []]);
+    // while nobody has answered, everyone is asked
+    expect(due(quit, 2, people(A, B)).yesterday).toEqual([A, B]);
+  });
+
   const news = (...args: Parameters<typeof at>) => {
     const { x, g, r } = at(...args);
     return breakNews(gym, x, g, r, (u) => u[0].toUpperCase() + u.slice(1));
@@ -157,6 +166,8 @@ describe("break pacts", () => {
     expect(news({ ...quit, rest_days: 1 }, 9, people(A, B), [...run(A, 2, 8), ...run(B, 2, 8)])).toBeNull();
     expect(news(quit, 1, people(A, B))).toBeNull();
     expect(news(quit, 9, people(A, B, C), [...run(A, 1, 8), ...run(B, 1, 8), ...on(C, 1)])?.to).toEqual([A, B]);
+    // nor does someone who hasn't answered yet hold it up
+    expect(news(quit, 5, people(A, B, C), [...run(A, 1, 4), ...run(B, 1, 4)])?.to).toEqual([A, B]);
   });
 
   it("weekly: the morning after the week ends", () => {
