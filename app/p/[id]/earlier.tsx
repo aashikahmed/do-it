@@ -6,12 +6,14 @@ import { setDays } from "@/lib/client-actions";
 import { ValueInput } from "@/components/measure-input";
 import { Sheet } from "@/components/sheet";
 import { toast } from "@/components/toast";
-import { batchText, canChangeDay, catchUpRun, periodOf, previewDays, type DayAnswer, type DayInputs, type EmptyRun } from "@/lib/activity";
+import { canChangeDay, catchUpRun, previewText, type DayAnswer, type EmptyRun } from "@/lib/activity";
 import type { PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
+import { dayKind } from "@/lib/good-days";
 import { formatValue, pactDays } from "@/lib/measure";
-import { isRestDay, limitOn } from "@/lib/streak";
-import { DaySheet, rowForDay, shortDay } from "./activity";
+import { limitOn } from "@/lib/streak";
+import { capitalize } from "@/lib/view";
+import { DaySheet, shortDay } from "./activity";
 
 /**
  * Earlier days: your round as a calendar (the log sheet's Earlier tab) and the catch-up card for when you come back
@@ -20,47 +22,25 @@ import { DaySheet, rowForDay, shortDay } from "./activity";
 
 // ───────────────────────── your days, as a calendar ─────────────────────────
 
-type Look = "did" | "missed" | "frozen" | "empty" | "out" | "open" | "off" | "today" | "locked";
+type Look = "good" | "bad" | "empty" | "off" | "today" | "locked";
 
-/** what one of your days looks like: done, missed, covered by a freeze, empty and counted, empty while you weren't counted */
+/** what one of your days looks like, and "locked" for an empty one you can't fill in (before you joined, say) */
 function lookOf(b: PactBundle, me: string, day: Day): Look {
-  const { pact, state } = b;
   if (day === b.today) return "today";
-  if (isRestDay(pact, day)) return "off";
-  const member = b.members.find((m) => m.user_id === me);
-  if (day !== b.yesterday && !canChangeDay(pact, member, day, b.today)) return "locked";
-  const p = periodOf(state, day);
-  const covered =
-    !!p &&
-    (b.freezes.some((f) => f.period_start === p.start && (f.covers === me || !f.covers)) ||
-      state.autoFreezes.some((a) => a.period === p.start && a.covers === me));
-  const c = b.checkins.find((x) => x.user_id === me && x.day === day);
-  if (c) {
-    const limit = limitOn(pact, day);
-    const over = limit !== null && c.value !== null && c.value > limit;
-    return over ? (covered ? "frozen" : "missed") : "did";
-  }
-  if (b.misses.some((m) => m.user_id === me && m.day === day)) return covered ? "frozen" : "missed";
-  if (!p) return "out";
-  const counted = p.required.includes(me) || p.paused.includes(me);
-  if (!counted) return "out";
-  if (p.end >= b.today) return "open";
-  const need = Math.min(state.need, diffDays(p.start, p.end) + 1);
-  if ((p.counts[me] ?? 0) >= need) return "open";
-  return covered ? "frozen" : "empty";
+  const kind = dayKind(b.goodDays, me, day);
+  if (kind === "good" || kind === "bad" || kind === "off") return kind;
+  return canPick(b, me, day) ? "empty" : "locked";
+}
+
+/** can you open this day? Yesterday can always be logged while it's in the pact. */
+function canPick(b: PactBundle, me: string, day: Day) {
+  return day === b.yesterday || canChangeDay(b.pact, b.members.find((m) => m.user_id === me), day, b.today);
 }
 
 const LOOK: Record<Look, CSSProperties> = {
-  did: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
-  missed: { backgroundColor: "#ffe2db", color: "#c4381b" },
-  frozen: { backgroundColor: "color-mix(in srgb, var(--color-ice) 45%, white)", color: "var(--color-ink)" },
-  empty: { boxShadow: "inset 0 0 0 2px var(--color-ember)", color: "#c4381b" },
-  out: {
-    boxShadow: "inset 0 0 0 1.5px var(--color-ink-3)",
-    backgroundImage: "repeating-linear-gradient(135deg, transparent 0 4px, var(--color-line) 4px 6px)",
-    color: "var(--color-ink-2)",
-  },
-  open: { boxShadow: "inset 0 0 0 1.5px var(--color-line)", color: "var(--color-ink-2)" },
+  good: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
+  bad: { backgroundColor: "#ffe2db", color: "#c4381b" },
+  empty: { boxShadow: "inset 0 0 0 1.5px var(--color-ink-3)", color: "var(--color-ink-2)" },
   off: {
     boxShadow: "inset 0 0 0 1.5px var(--color-line)",
     backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1.4px)",
@@ -74,31 +54,15 @@ const LOOK: Record<Look, CSSProperties> = {
 /** your round, oldest first, columns starting on the pact's own weekday; tap a day you can fill in or change */
 export function RoundCalendar({ b, me, onPick }: { b: PactBundle; me: string; onPick: (d: Day) => void }) {
   const days = pactDays(b.pact.start_date, b.pact.duration_days, b.today);
-  const isBreak = b.pact.kind === "break";
-  const said: Record<Look, string> = {
-    did: isBreak ? "stayed off it" : "done",
-    missed: isBreak ? "gave in" : "missed",
-    frozen: "covered by a freeze",
-    empty: "nothing logged",
-    out: "nothing logged, you weren't counted",
-    open: "nothing logged",
-    off: "day off",
-    today: "today",
-    locked: "can't be changed",
-  };
-  const legend: [Look, string][] = [
-    ["did", isBreak ? "Stayed off it" : "Done"],
-    ["missed", isBreak ? "Gave in" : "Missed"],
-    ["frozen", "Freeze"],
-    ["empty", "Nothing logged"],
-    ["out", "Paused or not started"],
-  ];
+  const bad = b.pact.measure === "count" ? "over the limit" : "gave in";
+  const said: Record<Look, string> = { good: "good day", bad, empty: "nothing logged", off: "day off", today: "today", locked: "can't be changed" };
+  const legend = (["good", "bad", "empty", "off"] as const).filter((k) => (k !== "bad" || b.pact.kind === "break") && (k !== "off" || !!b.pact.rest_days));
   return (
     <div>
       <div className="grid grid-cols-7 gap-1.5">
         {days.map((d) => {
           const look = lookOf(b, me, d);
-          const tappable = look !== "off" && look !== "today" && look !== "locked";
+          const tappable = look !== "off" && look !== "today" && canPick(b, me, d);
           return (
             <button
               key={d}
@@ -115,10 +79,10 @@ export function RoundCalendar({ b, me, onPick }: { b: PactBundle; me: string; on
         })}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-bold text-ink-3">
-        {legend.map(([k, label]) => (
+        {legend.map((k) => (
           <span key={k} className="flex items-center gap-1.5">
             <i className="inline-block h-3 w-3 rounded-[4px]" style={LOOK[k]} />
-            {label}
+            {capitalize(said[k])}
           </span>
         ))}
       </div>
@@ -136,7 +100,7 @@ export function hasEarlierDays(b: PactBundle, me: string) {
 /** the Earlier tab: pick a day, then the day's form. Yesterday hands back to its own tab when there is one. */
 export function EarlierPanel({ b, me, onYesterday, onDone }: { b: PactBundle; me: string; onYesterday?: () => void; onDone: () => void }) {
   const [day, setDay] = useState<Day | null>(null);
-  if (day) return <DaySheet key={day} b={b} me={me} row={rowForDay(b, me, day)} onClose={onDone} onBack={() => setDay(null)} />;
+  if (day) return <DaySheet key={day} b={b} me={me} day={day} onClose={onDone} onBack={() => setDay(null)} />;
   return (
     <div>
       <p className="mb-3 text-[15px] text-ink-2">Tap a day to fill it in or change it.</p>
@@ -183,10 +147,10 @@ function useCatchUp(b: PactBundle, me: string): EmptyRun | null {
   const skipped = useSyncExternalStore(subscribeStore, () => readStore(SKIP_KEY(b.pact.id)), () => "");
   const later = useSyncExternalStore(subscribeStore, () => readStore(LATER_KEY(b.pact.id)), () => "x");
   const member = b.members.find((m) => m.user_id === me);
-  if (!member || b.state.phase === "upcoming") return null;
-  const skip = new Set(skipped.split(",").filter(Boolean));
-  const misses = [...b.misses, ...[...skip].map((day) => ({ user_id: me, day, created_at: "" }))];
-  const run = catchUpRun(b.pact, b.state, b.checkins, misses, { id: me, joined_on: member.joined_on, left_on: member.left_on }, b.today);
+  if (!member) return null;
+  // "I didn't do it" on a build pact leaves the day empty, but it's an answer
+  const said = b.misses.filter((m) => m.user_id === me).map((m) => m.day);
+  const run = catchUpRun(b.pact, b.goodDays, member, [...said, ...skipped.split(",").filter(Boolean)]);
   if (!run || later === `${run.start}|${run.days.length}`) return null;
   return run;
 }
@@ -197,9 +161,6 @@ export function CatchUpCard({ b, me }: { b: PactBundle; me: string }) {
   const [open, setOpen] = useState(false);
   if (!run) return null;
   const n = run.days.length;
-  const paused = !!b.state.paused[me];
-  const started = b.state.countsFrom[me] !== null;
-  const why = paused ? "Fill them in and you're back in the chain." : !started ? "Fill them in and your days start counting." : "Fill them in so your days are right.";
   return (
     <section className="rounded-[24px] bg-[var(--pact)] p-4 text-[var(--pact-ink)]">
       <p className="text-[17px] font-extrabold">You have {n} days with nothing logged</p>
@@ -207,7 +168,7 @@ export function CatchUpCard({ b, me }: { b: PactBundle; me: string }) {
         {diffDays(run.start, b.today) < 7
           ? `${formatDay(run.start, { weekday: "long" })} to ${formatDay(run.end, { weekday: "long" })}`
           : `${shortDay(run.start)} to ${shortDay(run.end)}`}
-        . {why}
+        . Fill them in and any good days count.
       </p>
       <div className="mt-3 flex gap-2">
         <button onClick={() => setOpen(true)} className="h-11 flex-1 rounded-2xl bg-white text-[15px] font-extrabold text-ink">
@@ -255,9 +216,7 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
     return a && a !== "skip" ? [{ day: d, did: a.did, value: a.value }] : [];
   });
   const skipped = days.filter((d) => answers[d] === "skip");
-  const inputs: DayInputs = { pact, members: b.allMembers, checkins: b.checkins, misses: b.misses, freezes: b.freezes, today: b.today };
-  const summary = step >= days.length && chosen.length ? batchText(b.state, previewDays(inputs, me, chosen), me, chosen, pact.cadence === "weekly" ? "week" : "day") : null;
-  const tone = summary?.tone === "good" ? "bg-mint/15" : summary?.tone === "warn" ? "bg-ember/10" : "bg-mist";
+  const summary = step >= days.length && chosen.length ? previewText(b, me, chosen) : null;
 
   function rememberSkips() {
     if (!skipped.length) return;
@@ -284,7 +243,7 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
   const label = (a: Answer | undefined) => {
     if (!a || a === "skip") return "Skipped";
     if (amount) return a.value !== null ? `Had ${formatValue(pact, a.value)}` : "Answered";
-    if (!a.did) return isBreak ? "Gave in" : "Missed it";
+    if (!a.did) return isBreak ? "Gave in" : "Didn't do it";
     if (isBreak) return "Stayed off it";
     return a.value !== null && tracked ? `Did ${formatValue(pact, a.value)}` : "Did it";
   };
@@ -326,7 +285,7 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
                   {isBreak ? "I stayed off it" : "I did it"}
                 </button>
                 <button onClick={() => answer({ did: false, value: null })} className="h-14 rounded-2xl bg-mist text-[17px] font-bold">
-                  {isBreak ? "I gave in" : "I missed it"}
+                  {isBreak ? "I gave in" : "I didn't do it"}
                 </button>
               </>
             )}
@@ -355,12 +314,12 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
                   }}
                   className="flex h-11 w-full items-center justify-between text-[15px]" aria-label={`${shortDay(d)}: ${label(answers[d])}. Change it.`}>
                   <span className="text-ink-2">{shortDay(d)}</span>
-                  <b className={answers[d] !== "skip" && answers[d] && !(answers[d] as { did: boolean }).did ? "text-ember" : ""}>{label(answers[d])}</b>
+                  <b className={isBreak && answers[d] !== "skip" && answers[d] && !(answers[d] as { did: boolean }).did ? "text-ember" : ""}>{label(answers[d])}</b>
                 </button>
               </li>
             ))}
           </ul>
-          {summary && <p className={`mt-4 rounded-2xl px-4 py-3 text-[15px] leading-snug ${tone}`}>{summary.text}</p>}
+          {summary && <p className={`mt-4 rounded-2xl px-4 py-3 text-[15px] leading-snug ${summary.up ? "bg-mint/15" : "bg-mist"}`}>{summary.text}</p>}
           <button disabled={busy} onClick={save} className="mt-5 h-14 w-full rounded-2xl bg-ink text-[17px] font-extrabold text-white disabled:opacity-40">
             {busy ? "Saving…" : chosen.length ? `Save ${chosen.length === 1 ? "1 day" : `${chosen.length} days`}` : "Done"}
           </button>
