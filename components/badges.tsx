@@ -72,7 +72,7 @@ export function BadgeShelf({ model, arriving, className = "" }: { model: BadgesM
         aria-haspopup="dialog"
         aria-label={`${line}. See all your badges.`}
         onClick={() => setOpen(true)}
-        className="block min-h-11 w-full rounded-[14px] text-left focus-visible:outline-sun"
+        className="block min-h-11 w-full rounded-[14px] text-left focus-visible:outline-sun!"
       >
         <span className="flex items-center gap-2">
           <MotionConfig reducedMotion="user">

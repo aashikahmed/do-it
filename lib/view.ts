@@ -245,8 +245,8 @@ function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
     return pace === "met" ? { text: "Target met this week", tone: "done" } : { text: `${count} of ${target} this week`, tone: "info" };
   }
   if (n === 0) return { text: "A fresh start today", tone: "info" };
-  // "3 days without soda" would read as a run, and after a slip it isn't one
-  if (mine?.days.includes("bad")) return { text: goodDaysText(n), tone: "done" };
+  // "3 days without soda" would read as a run, and after a slip it isn't one. The card has the number itself already.
+  if (mine?.days.includes("bad")) return today === "good" ? { text: "Done for today", tone: "done" } : { text: `One more makes ${n + 1}`, tone: "info" };
   const days = n === 1 ? "day" : "days";
   return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${inSentence(subjectOf(pact))}`, tone: "done" };
 }

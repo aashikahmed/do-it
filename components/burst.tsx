@@ -84,7 +84,7 @@ export function Burst({ id, show, title, subtitle, badge, onDone }: { id: number
               <p className={`display font-extrabold ${badge ? "text-[52px]" : "text-[64px]"}`}>{title}</p>
               {subtitle && <p className="mt-3 text-[18px] font-semibold opacity-85">{subtitle}</p>}
               {badge && (
-                <button ref={close} type="button" className="mt-8 h-14 min-w-[180px] rounded-2xl bg-white px-8 text-[17px] font-extrabold text-ink focus-visible:outline-sun">
+                <button ref={close} type="button" className="mt-8 h-14 min-w-[180px] rounded-2xl bg-white px-8 text-[17px] font-extrabold text-ink focus-visible:outline-sun!">
                   Nice
                 </button>
               )}

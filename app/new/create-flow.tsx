@@ -5,11 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { createPact } from "@/lib/client-actions";
 import { StraightLanes } from "@/components/lanes";
-import { TileWeek } from "@/components/tiles";
 import { inkOn, laneColor } from "@/lib/lanes";
-import { buildBadges } from "@/lib/badges";
-import { goodDaysState } from "@/lib/good-days";
-import { buildTiles } from "@/lib/tiles";
 import { PactCreated } from "@/components/pact-created";
 import { Sheet } from "@/components/sheet";
 import Link from "next/link";
@@ -430,12 +426,6 @@ function MoreOptions({ d, set, subject, open, onClose }: { d: Draft; set: (p: Pa
 
 /** The "Look" step's card: what the home screen will show on day one, in the chosen color. */
 function LookPreview({ d }: { d: Draft }) {
-  if (d.kind === "break") {
-    const today = "2026-01-01";
-    const pact = { kind: "break", cadence: d.cadence, times_per_week: d.timesPerWeek, duration_days: d.durationDays, start_date: today, target: null, limit_step: null, rest_days: d.restDays } as const;
-    const g = goodDaysState({ pact, members: [{ user_id: "you", joined_on: today }], checkins: [], misses: [], today });
-    return <TileWeek model={buildTiles(g, "you")} badges={buildBadges(pact, g, "you")} pactId="preview" />;
-  }
   const color = laneColor(d.color, 0);
   return (
     <StraightLanes
