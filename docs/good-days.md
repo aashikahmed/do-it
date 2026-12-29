@@ -40,7 +40,7 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 |---|---|
 | Big number (streak, or periods kept once ended) on the pact page and home card | Your own good days, with "good days" under it. Beside it: progress ("Day 18 of 30", or the week and its end day), the week's pace on weekly pacts, and the total between you in a group |
 | Freezes left, freeze and repair cards, gifts, automatic freezes | Gone. The cron stops writing freeze rows |
-| Pauses, "You're paused", "out of freezes" | Gone. After 3 days in a row with nothing logged (7 on weekly pacts; days off don't count), the roster says "Quiet since Tuesday", with the nudge button. It has no other effect |
+| Pauses, "You're paused", "out of freezes" | Gone. After 3 days in a row with nothing logged (7 on weekly pacts; days off don't count), the roster says "Quiet since Tuesday", with the nudge button. The only other effect is that their reminders stop while someone else carries on |
 | "Hasn't started yet" for people who never logged anything | Stays |
 | Who counts from when (`countsFrom`, `chainCountsText`) | No longer shown. Everyone's days count from the day they joined |
 | Make-up card ("I'm doing it today to make up", "I missed it") on build pacts | Logging yesterday stays, as "I forgot to log it" only. Old `made_up` rows still count as the day they're for. "I missed it" goes from build pacts |
@@ -52,7 +52,7 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 | Calendar and tokens (break pacts) | Leave the drawing alone, pull request 2 redesigns it. Only fix wording that mentions streaks |
 | Recap | "24 good days in 30", per person, plus the amounts it already shows. No best streak. Headlines don't grade a low number |
 | All rounds | The viewer's good days across rounds, and the total between everyone. No best streak |
-| Evening push (build, today not logged) | Stays, without the threat: "One more makes 15." Skipped on weekly pacts that already met the week's target |
+| Evening push (build, today not logged) | Stays, without the threat: "One more makes 15." On weekly pacts only when a week is tight, or on the last day of a silent one |
 | Morning "yesterday is still open" push (build) | Stays, at most as often as now: you can still log it |
 | Weekly heads-up | Stays when a week turns tight and on the last day of a silent week, as information, without a consequence |
 | Freeze, pause and "streak broke" pushes | Gone |

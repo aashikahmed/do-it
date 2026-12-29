@@ -1,5 +1,5 @@
 // Same days, your own number. Build pacts only: the number is a promise, not a gate (any check-in counts), so nothing in
-// lib/streak.ts reads it. set_my_number() in SQL enforces who can set it and when.
+// lib/good-days.ts reads it. set_my_number() in SQL enforces who can set it and when.
 
 import type { Member, Pact, PactBundle } from "./data";
 import { formatValue } from "./measure";

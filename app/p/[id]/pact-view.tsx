@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, startNextRound, undoCheckIn } from "@/lib/client-actions";
+import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, setDay, startNextRound, undoCheckIn } from "@/lib/client-actions";
 import { Avatar } from "@/components/avatar";
 import { HeartRow } from "@/components/hearts";
 import { Burst } from "@/components/burst";
@@ -733,15 +733,32 @@ function useUntil(b: PactBundle, me: string) {
 function ForgotCard({ b, me, onCelebrate }: { b: PactBundle; me: string; onCelebrate: Celebrate }) {
   const log = useLogSheet();
   const until = useUntil(b, me);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+
+  // the day stays empty and costs nothing: this only stops the question
+  async function no() {
+    setBusy(true);
+    const res = await setDay({ pactId: b.pact.id, day: b.yesterday, did: false });
+    setBusy(false);
+    if (!res.ok) return toast(res.error, "error");
+    router.refresh();
+  }
+
   return (
     <motion.section initial={{ scale: 0.97, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-[24px] bg-[var(--pact-soft)] p-5 text-ink">
       <p className="text-[20px] leading-tight font-extrabold">Did you do it on {formatDay(b.yesterday, { weekday: "long" })}?</p>
       <p className="mt-1.5 text-[15px] leading-snug text-ink-2">
         You can still log it until {until}. That makes {goodDaysText(goodAfter(b, me, b.yesterday))}.
       </p>
-      <button onClick={() => log.show("yesterday")} className="mt-4 h-12 rounded-full bg-ink px-5 text-[16px] font-extrabold text-white">
-        I forgot to log it
-      </button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button disabled={busy} onClick={() => log.show("yesterday")} className="h-12 rounded-full bg-ink px-5 text-[16px] font-extrabold text-white disabled:opacity-50">
+          I forgot to log it
+        </button>
+        <button disabled={busy} onClick={no} className="h-12 rounded-full bg-ink/[0.07] px-5 text-[16px] font-bold text-ink disabled:opacity-50">
+          I didn&apos;t do it
+        </button>
+      </div>
       <LogSheet b={b} me={me} ctl={log} onCelebrate={onCelebrate} />
     </motion.section>
   );

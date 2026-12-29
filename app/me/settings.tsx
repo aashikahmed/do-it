@@ -141,7 +141,7 @@ export function Settings({ me, email, googlePhoto }: { me: Me; email: string; go
         <p className="mt-2">They&apos;re your own, and yours to keep. A day you miss never takes one away, and nobody can lose one for you. With other people in the pact, you also see the total between you.</p>
         <p className="mt-2">A weekly target is a pace to aim for. Days past it still count, and missing it costs nothing.</p>
         <p className="mt-2">Forgot to log yesterday? You can until midnight. Older days can be changed from the pact.</p>
-        <p className="mt-2">After 3 days with nothing logged, or 7 on weekly pacts, the others can see you&apos;ve been quiet and send you a nudge. Nothing else happens.</p>
+        <p className="mt-2">After 3 days with nothing logged, or 7 on weekly pacts, the others can see you&apos;ve been quiet and send you a nudge. Your reminders stop while they carry on, until you log something again.</p>
       </section>
 
       <button onClick={signOut} className="mt-6 h-14 w-full rounded-2xl text-[16px] font-bold text-ember">
