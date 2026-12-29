@@ -26,7 +26,9 @@ export function ProgressView({ b, me }: { b: PactBundle; me: Me }) {
   const [pick, setPick] = useState<Day | null>(null);
   const member = b.members.find((m) => m.user_id === me.id);
   const canPick = (d: Day) => canChangeDay(pact, member, d, b.today);
-  const onPick = who === me.id && member ? { can: canPick, pick: setPick } : undefined;
+  // someone who joined partway through can have no day to change yet: then there's nothing to tap, or to say about it
+  const anyPick = pactDays(pact.start_date, pact.duration_days, b.today).some(canPick);
+  const onPick = who === me.id && member && anyPick ? { can: canPick, pick: setPick } : undefined;
 
   if (b.goodDays.phase === "upcoming") {
     return <Empty text="Progress shows up here once the pact starts and people check in." />;
