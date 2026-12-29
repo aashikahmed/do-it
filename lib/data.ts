@@ -268,11 +268,6 @@ export async function getPact(id: string): Promise<{ me: Me; bundle: PactBundle 
   return { me, bundle, series: buildSeries([bundle, ...others], ids, id, userId), at };
 }
 
-export async function getPactForUser(supabase: SupabaseClient, id: string) {
-  const bundles = await loadBundles(supabase, id);
-  return bundles[0] ?? null;
-}
-
 /** what the viewer still has to do in the current period */
 export function myProgress(b: PactBundle, userId: string) {
   const cur = b.state.current;
