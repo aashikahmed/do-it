@@ -1,0 +1,249 @@
+// Good days: the one number in the app. Pure: the screens and the reminder cron both read it, so what the app says and
+// what a push says always agree. The rules are in docs/good-days.md.
+//
+// A good day is a calendar day of the pact, worth one. Build: any check-in that day (targets are a promise, not a
+// gate). Break: a check-in within that day's limit, unless they said they gave in. Nobody loses one for a bad day, and
+// nobody's days depend on anyone else's. Everything here follows from check-ins and misses, so there's nothing to store.
+
+import { addDays, diffDays, type Day } from "./dates";
+import { isRestDay, limitOn, pactEndDate, type Cadence, type CheckinCore, type Kind, type MemberCore, type MissCore, type PactCore, type Phase } from "./streak";
+
+/** what someone's entry makes of a day: good, or bad (gave in, or over the day's limit; break pacts only) */
+export type Answer = "good" | "bad";
+
+/**
+ * One day of the pact for one person. empty: over, with nothing logged. off: a day off. today: nothing logged yet.
+ * ahead: still to come. out: not theirs (before they joined, after they left, or outside the pact).
+ * An entry always wins, so a check-in on the day someone joined is good even though `joined_on` is the day after.
+ */
+export type DayKind = Answer | "empty" | "off" | "today" | "ahead" | "out";
+
+/** met: this week's target is reached. tight: every day left is needed. out: it can't be reached any more, which costs nothing. */
+export type Pace = "met" | "ok" | "tight" | "out";
+
+/** where someone stands in the week in progress (weekly pacts) */
+export interface PersonWeek {
+  /** good days so far this week; can pass the target */
+  count: number;
+  target: number;
+  togo: number;
+  /** days this week they can still make good. Break pacts include yesterday until they've answered for it. */
+  room: number;
+  /** never "tight" in the week someone joined partway through */
+  pace: Pace;
+}
+
+export interface PersonDays {
+  good: number;
+  /** every day of the pact, first to last */
+  days: DayKind[];
+  /** still in the pact */
+  here: boolean;
+  /** has checked in at least once; until then "Hasn't started yet" */
+  started: boolean;
+  /** the first of 3 or more days in a row (7 on weekly pacts) that ended with nothing logged, right up to today; or null */
+  quietSince: Day | null;
+  week: PersonWeek | null;
+}
+
+export interface GoodDays {
+  kind: Kind;
+  cadence: Cadence;
+  /** good days a full week asks for (7 on daily pacts) */
+  perWeek: number;
+  phase: Phase;
+  today: Day;
+  startDate: Day;
+  endDate: Day;
+  /** 1-based day number inside the pact (clamped) */
+  dayNumber: number;
+  /** everyone who was ever in it, by user id */
+  people: Record<string, PersonDays>;
+  /** everyone's good days together, people who left included */
+  between: number;
+  /** good days one person could have: every day but days off. `soFar` includes today. */
+  possible: { soFar: number; total: number };
+  /** weekly pacts: the week in progress. `number` is 1-based, `daysLeft` includes today. */
+  week: { number: number; of: number; start: Day; end: Day; daysLeft: number } | null;
+}
+
+export interface GoodDaysInput {
+  pact: Pick<PactCore, "start_date" | "duration_days" | "cadence" | "times_per_week" | "kind" | "target" | "limit_step" | "rest_days">;
+  /** everyone who was ever in it: people who left keep their days */
+  members: MemberCore[];
+  checkins: CheckinCore[];
+  misses: MissCore[];
+  /** in the pact's timezone */
+  today: Day;
+}
+
+/** Everyone's entries by day: the one place that decides what makes a day good. Misses on build pacts say nothing. */
+export function answersBy(pact: GoodDaysInput["pact"], checkins: CheckinCore[], misses: MissCore[]): Map<string, Map<Day, Answer>> {
+  const out = new Map<string, Map<Day, Answer>>();
+  const put = (user: string, day: Day, answer: Answer) => {
+    const mine = out.get(user) ?? new Map<Day, Answer>();
+    // "I gave in" wins over a yes for the same day
+    if (mine.get(day) !== "bad") mine.set(day, answer);
+    out.set(user, mine);
+  };
+  for (const c of checkins) {
+    const limit = limitOn(pact, c.day);
+    const over = limit !== null && c.value !== null && c.value !== undefined && Number(c.value) > limit;
+    put(c.user_id, c.day, over ? "bad" : "good");
+  }
+  if (pact.kind === "break") for (const m of misses) put(m.user_id, m.day, "bad");
+  return out;
+}
+
+const QUIET_DAYS: Record<Cadence, number> = { daily: 3, weekly: 7 };
+
+export function goodDaysState({ pact, members, checkins, misses, today }: GoodDaysInput): GoodDays {
+  const startDate = pact.start_date;
+  const endDate = pactEndDate(pact);
+  const length = pact.duration_days;
+  const phase: Phase = today < startDate ? "upcoming" : today > endDate ? "ended" : "active";
+  const kind = pact.kind ?? "build";
+  // today, in days from the start: below 0 before the pact, `length` or more after it
+  const at = diffDays(startDate, today);
+  const all = Array.from({ length }, (_, i) => addDays(startDate, i));
+  const off = all.map((d) => isRestDay(pact, d));
+
+  let week: GoodDays["week"] = null;
+  if (pact.cadence === "weekly" && phase === "active") {
+    const from = Math.floor(at / 7) * 7;
+    const to = Math.min(from + 6, length - 1);
+    week = { number: from / 7 + 1, of: Math.ceil(length / 7), start: all[from], end: all[to], daysLeft: to - at + 1 };
+  }
+
+  const answers = answersBy(pact, checkins, misses);
+  const people: GoodDays["people"] = {};
+  for (const m of members) {
+    const mine = answers.get(m.user_id) ?? new Map<Day, Answer>();
+    const here = !m.left_on || m.left_on > today;
+    const checkedIn = checkins.filter((c) => c.user_id === m.user_id && c.day >= startDate && c.day <= endDate && c.day <= today).map((c) => c.day);
+    // theirs from the day they joined. `joined_on` is the next day (or week) for someone who joined partway through,
+    // but they can check in straight away, and then it's from there.
+    const from = checkedIn.reduce((a, b) => (b < a ? b : a), m.joined_on);
+    const days = all.map((day, i): DayKind => {
+      const answer = mine.get(day);
+      if (answer && i <= at) return answer;
+      if (m.left_on && day >= m.left_on) return "out";
+      if (i > at) return "ahead";
+      if (day < from && i < at) return "out";
+      if (off[i]) return "off";
+      return i === at ? "today" : "empty";
+    });
+    const started = checkedIn.length > 0;
+    people[m.user_id] = {
+      good: days.filter((d) => d === "good").length,
+      days,
+      here,
+      started,
+      quietSince: phase === "active" && here && started ? quietFrom(all, days, at, QUIET_DAYS[pact.cadence]) : null,
+      week: week && here ? personWeek(days, at, { from: diffDays(startDate, week.start), to: diffDays(startDate, week.end) }, pact.times_per_week, kind, m.joined_on > week.start) : null,
+    };
+  }
+
+  return {
+    kind,
+    cadence: pact.cadence,
+    perWeek: pact.cadence === "daily" ? 7 : pact.times_per_week,
+    phase,
+    today,
+    startDate,
+    endDate,
+    dayNumber: Math.min(Math.max(at + 1, 1), length),
+    people,
+    between: Object.values(people).reduce((n, p) => n + p.good, 0),
+    possible: { soFar: off.filter((o, i) => !o && i <= at).length, total: off.filter((o) => !o).length },
+    week,
+  };
+}
+
+/** walks back from yesterday over empty days; days off neither count nor end the run */
+function quietFrom(all: Day[], days: DayKind[], at: number, limit: number): Day | null {
+  if (days[at] === "good" || days[at] === "bad") return null;
+  let run = 0;
+  let since: Day | null = null;
+  for (let i = at - 1; i >= 0; i--) {
+    if (days[i] === "off") continue;
+    if (days[i] !== "empty") break;
+    run++;
+    since = all[i];
+  }
+  return run >= limit ? since : null;
+}
+
+function personWeek(days: DayKind[], at: number, { from, to }: { from: number; to: number }, perWeek: number, kind: Kind, joining: boolean): PersonWeek {
+  const span = days.slice(from, to + 1);
+  const count = span.filter((d) => d === "good").length;
+  // a short last week only asks for as many days as it has
+  const target = Math.min(perWeek, span.length);
+  const togo = Math.max(0, target - count);
+  const yesterday = kind === "break" && at > from && days[at - 1] === "empty" ? 1 : 0;
+  const room = span.filter((d) => d === "today" || d === "ahead").length + yesterday;
+  const pace: Pace = togo === 0 ? "met" : togo > room ? "out" : togo === room && !joining ? "tight" : "ok";
+  return { count, target, togo, room, pace };
+}
+
+/** what `day` is for someone; "out" for days outside the pact and people who were never in it */
+export function dayKind(g: GoodDays, userId: string, day: Day): DayKind {
+  return g.people[userId]?.days[diffDays(g.startDate, day)] ?? "out";
+}
+
+/** in the pact and checked in before. While nobody has, everyone: someone has to go first. */
+function taking(g: GoodDays, userId: string) {
+  const me = g.people[userId];
+  return !!me?.here && (me.started || !Object.values(g.people).some((p) => p.here && p.started));
+}
+
+/**
+ * Is yesterday worth asking this person about? It's empty and can still be logged. On weekly build pacts only when it
+ * was the week's last day and it would make the target, since any other day is theirs to skip. Also true the day after
+ * the pact ends, for its last day. (Logging yesterday is allowed whenever it's empty, asked about or not.)
+ */
+export function yesterdayOpen(g: GoodDays, userId: string): boolean {
+  const yesterday = addDays(g.today, -1);
+  if (!taking(g, userId) || dayKind(g, userId, yesterday) !== "empty") return false;
+  if (g.kind === "break" || g.cadence === "daily") return true;
+  const at = diffDays(g.startDate, yesterday);
+  const days = g.people[userId].days;
+  if ((at + 1) % 7 !== 0 && at !== days.length - 1) return false;
+  const span = days.slice(at - (at % 7), at + 1);
+  return span.filter((d) => d === "good").length === Math.min(g.perWeek, span.length) - 1;
+}
+
+/**
+ * May the cron push this person a reminder? Not before their first check-in, and not once they've gone quiet while
+ * someone else carries on (these people were paused before, and got no reminders either).
+ */
+export function canRemind(g: GoodDays, userId: string): boolean {
+  if (!taking(g, userId)) return false;
+  return !g.people[userId].quietSince || !Object.entries(g.people).some(([u, p]) => u !== userId && p.here && p.started && !p.quietSince);
+}
+
+/**
+ * Does a good day on `day` bring this person back ("Back on it")? Break: the day before was a bad one. Build: the day
+ * before was empty, or nothing for 7 days on a weekly pact. Days off are looked past, and it's never their first good
+ * day. The same before and after `day` itself is logged.
+ */
+export function backOnIt(g: GoodDays, userId: string, day: Day = g.today): boolean {
+  const at = diffDays(g.startDate, day);
+  const before = g.people[userId]?.days.slice(0, Math.max(0, at)) ?? [];
+  if (!before.includes("good")) return false;
+  if (g.kind === "break") return before.findLast((d) => d !== "off") === "bad";
+  if (g.cadence === "weekly") return !before.slice(-7).includes("good");
+  return before.findLast((d) => d !== "off") === "empty";
+}
+
+/** Someone's good days once these days are answered this way, for previews. On build pacts `did: false` empties the day. */
+export function goodDaysAfter(x: GoodDaysInput, userId: string, answers: { day: Day; did: boolean; value?: number | null }[]): number {
+  const kept = <T extends { user_id: string; day: Day }>(rows: T[]) => rows.filter((r) => r.user_id !== userId || !answers.some((a) => a.day === r.day));
+  const said = (did: boolean) => answers.filter((a) => a.did === did).map((a) => ({ user_id: userId, day: a.day, value: a.value ?? null }));
+  return goodDaysState({ ...x, checkins: [...kept(x.checkins), ...said(true)], misses: [...kept(x.misses), ...said(false)] }).people[userId]?.good ?? 0;
+}
+
+/** "1 good day", "15 good days" */
+export function goodDaysText(n: number) {
+  return `${n} good ${n === 1 ? "day" : "days"}`;
+}

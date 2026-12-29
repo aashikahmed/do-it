@@ -1,4 +1,5 @@
 import type { Day } from "./dates";
+import type { GoodDays } from "./good-days";
 import { progressStats, type Direction } from "./measure";
 import type { Phase, PactState } from "./streak";
 
@@ -40,6 +41,11 @@ export interface RoundSummary {
   kept: number;
   total: number;
   best: number;
+  /** the viewer's good days in this round, and the days it had for them (days off left out) */
+  good: number;
+  possible: number;
+  /** everyone's good days together, people who left included */
+  between: number;
 }
 
 export interface Series {
@@ -49,6 +55,9 @@ export interface Series {
   next: { id: string; round: number } | null;
   kept: number;
   best: number;
+  /** the viewer's good days over these rounds, and the total between everyone */
+  good: number;
+  between: number;
   /** the viewer's average per check-in, first week of the first round vs last week of this one */
   mine: { from: number; to: number; change: number } | null;
 }
@@ -56,6 +65,7 @@ export interface Series {
 interface SeriesInput {
   pact: { id: string; round: number; start_date: Day; direction: Direction };
   state: Pick<PactState, "periods" | "best" | "phase">;
+  goodDays: Pick<GoodDays, "people" | "between" | "possible">;
   checkins: { user_id: string; day: Day; value: number | null }[];
 }
 
@@ -74,6 +84,9 @@ export function buildSeries(bundles: SeriesInput[], ids: string[], currentId: st
     kept: keptCount(b.state),
     total: b.state.periods.length,
     best: b.state.best,
+    good: b.goodDays.people[me]?.good ?? 0,
+    possible: b.goodDays.possible.total,
+    between: b.goodDays.between,
   }));
   const points = upTo.flatMap((b) => b.checkins.filter((c) => c.user_id === me && c.value !== null).map((c) => ({ day: c.day, value: c.value as number })));
   const current = byId.get(currentId)!;
@@ -83,6 +96,8 @@ export function buildSeries(bundles: SeriesInput[], ids: string[], currentId: st
     next: nextB ? { id: nextB.pact.id, round: nextB.pact.round } : null,
     kept: rounds.reduce((s, r) => s + r.kept, 0),
     best: rounds.reduce((m, r) => Math.max(m, r.best), 0),
+    good: rounds.reduce((s, r) => s + r.good, 0),
+    between: rounds.reduce((s, r) => s + r.between, 0),
     mine: stats && stats.change !== null ? { from: stats.firstWeekAvg!, to: stats.lastWeekAvg!, change: stats.change } : null,
   };
 }

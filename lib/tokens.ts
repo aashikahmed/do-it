@@ -1,5 +1,6 @@
 import { addDays, diffDays, type Day } from "./dates";
-import { isRestDay, limitOn, type PactCore } from "./streak";
+import { answersBy } from "./good-days";
+import { isRestDay, type PactCore } from "./streak";
 
 /** Clean-day milestones. A token is earned once and never taken back: a day you had it only puts the next one further away. */
 export const MILESTONES = [1, 3, 7, 10, 14, 21, 30, 40, 50, 60, 75, 90];
@@ -55,15 +56,7 @@ export function buildTokens({ pact, phase, userId, checkins, misses, today }: In
   const total = pact.duration_days;
   const ended = phase === "ended";
   const todayAt = ended ? total : Math.max(0, Math.min(total, diffDays(pact.start_date, today)));
-  const clean = new Set<Day>();
-  const had = new Set<Day>();
-  for (const c of checkins) {
-    if (c.user_id !== userId) continue;
-    const limit = limitOn(pact, c.day);
-    if (limit !== null && c.value !== null && c.value !== undefined && Number(c.value) > limit) had.add(c.day);
-    else clean.add(c.day);
-  }
-  for (const m of misses) if (m.user_id === userId) had.add(m.day);
+  const mine = answersBy(pact, checkins, misses).get(userId);
 
   const days: DayMark[] = [];
   let count = 0;
@@ -75,9 +68,7 @@ export function buildTokens({ pact, phase, userId, checkins, misses, today }: In
     if (isRest) rest++;
     let mark: DayMark;
     if (i > todayAt || (i === todayAt && ended)) mark = "future";
-    // "I gave in" replaces a yes for the same day
-    else if (had.has(day)) mark = "had";
-    else if (clean.has(day)) mark = "clean";
+    else if (mine?.has(day)) mark = mine.get(day) === "good" ? "clean" : "had";
     else if (isRest) mark = "rest";
     else mark = i === todayAt ? "today" : "blank";
     if (mark === "clean") {

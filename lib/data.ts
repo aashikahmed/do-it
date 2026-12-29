@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { addDays, hourIn, todayIn, type Day } from "./dates";
+import { goodDaysState, type GoodDays } from "./good-days";
 import { computePactState, type Cadence, type Kind, type PactState } from "./streak";
 import type { Direction, Measure } from "./measure";
 import { buildSeries, seriesIds, type RoundLink, type Series } from "./rounds";
@@ -114,6 +115,8 @@ export interface PactBundle {
   /** whether today can be answered yet (break pacts open at 6pm) */
   canAnswerToday: boolean;
   state: PactState;
+  /** everyone's good days, and where the pact is (lib/good-days.ts) */
+  goodDays: GoodDays;
   today: Day;
   yesterday: Day;
 }
@@ -228,6 +231,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .map((h) => ({ checkin_id: h.checkin_id as string, from_user: h.from_user as string, kind: h.kind === "fire" ? "fire" : "heart", created_at: h.created_at as string })),
       canAnswerToday: canAnswerToday(pact),
       state: computePactState(pact, ms, cs, fz, today, calls),
+      goodDays: goodDaysState({ pact, members: ms, checkins: cs, misses: calls, today }),
       today,
       yesterday: addDays(today, -1),
     };
