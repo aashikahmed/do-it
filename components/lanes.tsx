@@ -1,37 +1,25 @@
 "use client";
 
 import { useId, useMemo } from "react";
+import { goodDaysText } from "@/lib/good-days";
 import type { Lane, LaneMark, LanesModel } from "@/lib/lanes";
 import { oval } from "@/lib/oval";
 import { easeOut, useRun } from "./use-run";
 
 /**
  * Your lanes: one lane per person on a running track, in the pact's own colors. Every time the pact opens, the runners
- * leave the line together and run to today, painting their lanes as they go. One lap is the whole pact: everyone starts
+ * leave the line together and run to today, painting their good days as they go. One lap is the whole pact: everyone starts
  * and finishes on the same line, and people on the same day stand side by side whatever their lane.
  */
 
-const ICE = "#8FD3FF";
 const EMBER = "#FF5B3A";
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const font = (w: number, px: number) => ({ fontWeight: w, fontSize: `${px}px`, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" as const });
 const first = (name: string) => name.trim().split(/\s+/)[0] || "?";
 
-function strokeFor(mark: LaneMark, lane: Lane): { stroke: string; opacity: number; dash?: string } {
-  switch (mark) {
-    case "did":
-      return { stroke: lane.color, opacity: 1 };
-    case "froze":
-      return { stroke: ICE, opacity: 1 };
-    case "late":
-      return { stroke: EMBER, opacity: 1, dash: "3 3" };
-    case "rest":
-      return { stroke: "currentColor", opacity: 0.2 };
-    case "part":
-      return { stroke: lane.color, opacity: 0.8 };
-    default:
-      return { stroke: "currentColor", opacity: 0.32 };
-  }
+/** a good day in the runner's color, a day off faintly; every other day stays bare track */
+function strokeFor(mark: LaneMark, lane: Lane): { stroke: string; opacity: number } {
+  return mark === "good" ? { stroke: lane.color, opacity: 1 } : { stroke: "currentColor", opacity: 0.2 };
 }
 
 function Runner({ lane, x, y, angle, speed, uid, k }: { lane: Lane; x: number; y: number; angle: number; speed: number; uid: string; k: number }) {
@@ -73,7 +61,7 @@ function Runner({ lane, x, y, angle, speed, uid, k }: { lane: Lane; x: number; y
   );
 }
 
-export function TrackLanes({ model, unit = "day" }: { model: LanesModel; unit?: "day" | "week" }) {
+export function TrackLanes({ model }: { model: LanesModel }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const n = Math.max(1, model.lanes.length);
   const lw = n <= 2 ? 14 : n === 3 ? 12.5 : Math.max(7, 40 / n);
@@ -107,10 +95,10 @@ export function TrackLanes({ model, unit = "day" }: { model: LanesModel; unit?: 
   const finishing = model.finished ? easeOut(run.post) : 0;
   const [fx, fy1] = T.pt(0, RIN);
   const [, fy2] = T.pt(0, ROUT);
-  const counts = model.lanes.map((l, k) => Math.round(l.kept * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
+  const counts = model.lanes.map((l, k) => Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
   const legend = model.lanes.length > 4 ? model.lanes.slice(0, 3) : model.lanes;
   const more = model.lanes.length - legend.length + model.hidden;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${l.kept} ${unit}${l.kept === 1 ? "" : "s"}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
 
   return (
     <svg viewBox="0 0 320 200" role="img" aria-label={label} onClick={run.tap} className="block w-full cursor-pointer select-none">
@@ -142,7 +130,7 @@ export function TrackLanes({ model, unit = "day" }: { model: LanesModel; unit?: 
             </mask>
             <g mask={`url(#${uid}-m${k})`}>
               {g.segs.map((s, q) => (
-                <path key={q} d={s.d} fill="none" stroke={s.stroke} strokeOpacity={s.opacity} strokeDasharray={s.dash} strokeWidth={Math.max(3, lw - 4.5)} />
+                <path key={q} d={s.d} fill="none" stroke={s.stroke} strokeOpacity={s.opacity} strokeWidth={Math.max(3, lw - 4.5)} />
               ))}
             </g>
             {!model.finished && !doneToday && run.post > 0 && (
@@ -247,7 +235,7 @@ export function StraightLanes({ model, pactId }: { model: LanesModel; pactId: st
     { delay: 150, ms: (d) => 500 + 900 * Math.min(1, d / Math.max(1, model.total)), once: `doit-lanes-${pactId}` },
   );
   const { total } = model;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${l.kept}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
   return (
     <svg viewBox={`0 0 300 ${H}`} role="img" aria-label={label} className="block w-full">
       {model.weekEnds.map((d) => {

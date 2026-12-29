@@ -2,7 +2,8 @@ import Link from "next/link";
 import { BottomDock } from "@/components/bottom-dock";
 import { Suspense } from "react";
 import { getHome, optionalUser } from "@/lib/data";
-import { needsMe, owesMakeUp } from "@/lib/view";
+import { needsMe, yesterdayAsk } from "@/lib/view";
+import { sawOldNumber } from "@/lib/what-changed";
 import { formatDay, todayIn } from "@/lib/dates";
 import { Avatar } from "@/components/avatar";
 import { PactCard } from "@/components/pact-card";
@@ -10,7 +11,8 @@ import { PushCard } from "@/components/push";
 import { Fresh } from "@/components/fresh";
 import { Live } from "@/components/live";
 import { TimeZoneSync } from "@/components/time-zone";
-import { LandingChain } from "@/components/landing-chain";
+import { LandingDays } from "@/components/landing-days";
+import { WhatChanged } from "@/components/what-changed";
 import { redirect } from "next/navigation";
 
 export default function Page() {
@@ -36,10 +38,10 @@ function Landing() {
     <main className="flex min-h-dvh flex-col bg-blue px-6 pt-safe pb-safe text-white">
       <p className="pt-4 text-[22px] font-extrabold tracking-tight">Do it.</p>
       <div className="flex flex-1 flex-col justify-center py-10">
-        <LandingChain />
-        <h1 className="display mt-10 text-[76px] font-extrabold">Don&apos;t break the chain.</h1>
+        <LandingDays />
+        <h1 className="display mt-10 text-[76px] font-extrabold">Every good day counts.</h1>
         <p className="mt-6 max-w-[34ch] text-[18px] leading-snug text-white/80">
-          Pick a goal and a partner. Check in each day. If either of you slips, the streak breaks for both.
+          Pick a goal and a partner. Check in on the days you do it. Miss one, and the ones you have stay yours.
         </p>
       </div>
       <div className="space-y-3">
@@ -64,16 +66,15 @@ async function Home() {
   const { me, bundles } = await getHome();
   if (!me.name) redirect("/welcome");
 
-  // a pact that ended yesterday stays up top while its last day can still be made up
-  const active = bundles.filter((b) => b.state.phase !== "ended" || owesMakeUp(b, me.id));
+  // a pact that ended yesterday stays up top while its last day can still be logged
+  const active = bundles.filter((b) => b.goodDays.phase !== "ended" || needsMe(b, me.id) || yesterdayAsk(b, me.id));
   // a finished round that someone already continued lives on as the next round
-  const ended = bundles.filter((b) => !active.includes(b) && b.state.phase === "ended" && !bundles.some((x) => x.pact.previous_id === b.pact.id));
-  const rank = (b: (typeof bundles)[number]) =>
-    owesMakeUp(b, me.id) || b.state.repair ? 0 : needsMe(b, me.id) ? 1 : b.state.phase === "active" ? 2 : 3;
+  const ended = bundles.filter((b) => !active.includes(b) && !bundles.some((x) => x.pact.previous_id === b.pact.id));
+  const rank = (b: (typeof bundles)[number]) => (needsMe(b, me.id) ? 0 : b.goodDays.phase === "upcoming" ? 2 : 1);
   active.sort((a, b) => rank(a) - rank(b) || a.pact.created_at.localeCompare(b.pact.created_at));
 
-  const todo = active.filter((b) => needsMe(b, me.id) || owesMakeUp(b, me.id) || !!b.state.repair).length;
-  const live = active.filter((b) => b.state.phase === "active").length;
+  const todo = active.filter((b) => needsMe(b, me.id)).length;
+  const phases = active.map((b) => b.goodDays.phase);
   const partner = active.flatMap((b) => b.members).find((m) => m.user_id !== me.id)?.name.split(" ")[0];
   const today = todayIn(me.timezone);
   const hour = new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: me.timezone }).format(new Date());
@@ -101,9 +102,10 @@ async function Home() {
       ) : (
         <>
           <h1 className="display px-1 pb-6 text-[56px] font-extrabold">
-            {active.length === 0 ? "All wrapped up." : todo === 1 ? "1 thing to do." : todo > 1 ? `${todo} things to do.` : live === 0 ? "Get ready." : "All done today."}
+            {todo === 1 ? "1 thing to do." : todo > 1 ? `${todo} things to do.` : phases.includes("active") ? "All done today." : phases.includes("upcoming") ? "Get ready." : "All wrapped up."}
           </h1>
           <div className="space-y-3">
+            {sawOldNumber(bundles, me.id) && <WhatChanged />}
             <PushCard partner={partner} />
             {active.map((b) => (
               <PactCard key={b.pact.id} b={b} me={me.id} />

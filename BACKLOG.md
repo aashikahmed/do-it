@@ -11,6 +11,57 @@ Ideas, deferred work and half-formed thoughts, kept for later. Nothing here is a
 
 ## Ideas
 
+### Good days instead of freezes
+Added 2026-12-29 · `in progress` · high priority
+
+Freezes add a behaviour of their own: once a week is lost, nothing rewards stopping, so people carry on until the next one. Drop freezes, pauses and the shared streak, and count good days that only add up, for build and break pacts. Three proposals, each ending in open decisions:
+- Good days, no freezes: https://claude.ai/artifact/Nr31xHoPJUXgkagurbQPzd
+- Tiles and badges (green or red tiles, badges on their own shelf): https://claude.ai/artifact/6YuR8JjSmKuAwXnUWrGSsK
+- Keep going (a new round adds to the last one instead of starting from zero): https://claude.ai/artifact/5BhPC19tDebDHR4gUoKf6r
+
+Decided (2026-12-29):
+- The streak goes completely, current and best. Good days are the only number, in the Progress tab too.
+- Day tiles are green or red only. A day a weekly break pact allows is red as well.
+- Someone taps to keep a pact going (it doesn't continue by itself), offered from three days before the end.
+
+If it goes ahead, it replaces "Earn back a freeze", answers "Slack and coming back", and changes "I'm away" and "Spotters".
+
+### Quests: turn a big goal into pacts
+Added 2026-11-28, named 2026-11-29 · `shaping` · high priority
+
+Proposal (research, screens, data model, build order, open decisions): https://claude.ai/artifact/GZMqbFjLK9Kcr2EcvFW2GS
+
+People get excited about goals ("become a better basketball player", "become an AI engineer"), not about "4 pages a day". A guided brainstorm, by chat or voice, takes something vague and keeps asking until it's measurable: shooting percentage, dunking, being more explosive (measured how?). Then it splits it OKR-style: the goal is the objective, a few key results get you there, and each key result is driven by one or more pacts with a small daily or weekly target (3 days a week, 4 pages a day). The pacts are grouped under the goal, so you see "Level up basketball" with its reading, practice and project pacts together, and finishing them is how you reach it.
+
+First thoughts:
+- Keep three layers apart. A key result is an outcome you check now and then (vertical jump, shooting % over 50 shots). A pact is the habit that moves it (jump training 3 days a week). Pacts stay what they are; the goal and its key results sit on top.
+- Named "Quest" (2026-11-29): fits level-up and Explore's levels.
+- Next step: a dedicated session for the product vision and direction, then build it feature by feature.
+- Ground the suggestions in the Explore catalog first (ideas, levels, `levelDraft()`, `createInput()`), and only invent a pact when nothing fits, so most of it reuses what's checked and tested.
+- Needs an LLM (Claude API), which the app doesn't use yet: cost per conversation, rate limits, and the same rules as Explore (no weight, calories, fasting or daily hard training).
+
+Open questions:
+- Where it lives: a door inside Explore ("Start from a goal"), or does it become Explore's front door with the catalog underneath?
+- Chat first and voice later, or voice from day one?
+- Is a goal personal while its pacts are shared with different friends, or can friends join a whole goal?
+- Do key results get their own measurements (a monthly "test yourself") or stay a label over the pacts?
+- What happens when a pact in a goal ends: go again, level up, or does the goal suggest the next one?
+- Rounds and "Go again" already chain pacts; does a goal reuse that or replace it?
+
+### Spotters: a pact of your own, with someone watching
+Added 2026-11-29 · `shaping`
+
+Proposal (research, what a spotter does, how it fits, build order, decisions): https://claude.ai/artifact/1PUf1AJKExvEFhTx5oued9
+
+Not every goal needs a partner doing it too. A solo pact can invite a spotter: someone who doesn't check in or count toward the chain, but sees your progress and is there at the moments you'd quit (a day on the line, paused, a craving on a break pact, the end of the week). "Keep an eye on me" is a smaller ask than "do this with me", so it opens do-it to goals no friend shares. Later, a spotter can back a whole quest.
+
+First thoughts:
+- The main risk is spotter fatigue: keen in week one, gone by week three. Pushes only at moments that matter, a weekly report as the core ritual, and a check when a spotter goes quiet.
+- Keep spotters in their own table (`pact_spotters`), out of `pact_members`, so no chain query can count them.
+- Test first with no build: a "Send your week" WhatsApp summary on solo pacts.
+
+Open questions: in the proposal's Decisions table (name, solo only, how many, account needed, misses visible, break-pact privacy, freezes, leaving quietly).
+
 ### I'm away
 Added 2026-11-19 · `idea`
 
@@ -25,17 +76,6 @@ Open questions:
 - Break pacts already have `rest_days` (weekday days off). Is away a dated version of that, and does it even make sense for a break pact (a holiday is when people slip)?
 - How it shows: roster "Away until Sat", a distinct link on the chain, no reminders or nudges while away, a "welcome back" when it ends.
 - Rules go in `lib/streak.ts` and get mirrored in SQL (check-in window trigger, `period_required()`).
-
-### Earn back a freeze
-Added 2026-11-19 · `idea`
-
-When someone runs out of freezes, give them a way to earn one back. First thought: watch a short motivational video (YouTube or similar). Just a thought for now; the mechanism is open.
-
-Open questions:
-- What earns it: a video, a bonus effort (e.g. an extra check-in or a double session), a milestone (every 7 days kept), a partner vouching for you? It should cost something, or freezes stop meaning anything.
-- Caps: how many can be earned per pact or round, and does it go above `freezes_allowed`? The freeze cap trigger and the `create_pact` allowance in SQL would need to know about it.
-- A watched video can't really be verified (player events are easy to fake). Is the honour system fine here?
-- Can an earned freeze be given to a partner like any other?
 
 ### Explore
 Added 2026-11-19, reworked 2026-11-25 · `in progress`
@@ -76,6 +116,11 @@ Added 2026-11-26 · `idea`
 Open questions:
 - Which iOS version is the reporter on, and did they type anything before it happened?
 
+### Pact pages redraw with reduced motion on
+Added 2026-12-29 · `ready`
+
+With reduced motion on, loading a pact logs "Hydration failed" in the lanes and the token calendar, and React redraws the page. It ends up looking right. `components/use-run.ts` returns the start of the run on the server and the end state in the browser's first render; the first render has to match the server's. Older than good days.
+
 ### Remove the saved-copy cleanup
 Added 2026-11-26 · `idea`
 
@@ -99,6 +144,17 @@ Added 2026-11-25 · `idea`
 A one-line summary with Edit on "Now bring someone in", since the create flow never reads the choices back. Left out of Edit a pact: the owner wants Edit in the pact's menu only.
 
 ## Shipped or dropped
+
+### Earn back a freeze
+Added 2026-11-19 · `dropped` 2026-12-29: good days replaced freezes, so there's nothing to earn back
+
+When someone runs out of freezes, give them a way to earn one back. First thought: watch a short motivational video (YouTube or similar). Just a thought for now; the mechanism is open.
+
+Open questions:
+- What earns it: a video, a bonus effort (e.g. an extra check-in or a double session), a milestone (every 7 days kept), a partner vouching for you? It should cost something, or freezes stop meaning anything.
+- Caps: how many can be earned per pact or round, and does it go above `freezes_allowed`? The freeze cap trigger and the `create_pact` allowance in SQL would need to know about it.
+- A watched video can't really be verified (player events are easy to fake). Is the honour system fine here?
+- Can an earned freeze be given to a partner like any other?
 
 ### Count Explore visits
 Added 2026-12-04 · `shipped` (with announcements, the Announce page in admin)

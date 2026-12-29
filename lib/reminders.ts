@@ -73,7 +73,7 @@ export function zonedTime(day: Day, hour: number, tz: string): number {
   return late;
 }
 
-/** When a pact day ends: the pact's next midnight. Check-ins for that day close then; a make-up for it, a day later. */
+/** When a pact day ends: the pact's next midnight. It can still be logged late until the midnight after. */
 export function pactDeadline(pactTz: string, day: Day): number {
   return zonedTime(addDays(day, 1), 0, pactTz);
 }
@@ -130,9 +130,9 @@ export function isDaytime(now: Instant, tz: string) {
 }
 
 /**
- * Morning-style pushes (make-up "yesterday is still open", a break pact's morning push, "you finished"): once the
+ * Morning-style pushes ("yesterday is still open", a break pact's morning push, "you finished"): once the
  * pact day they're about has closed, on the first run in the recipient's 9am–9pm. `until`: the push is pointless
- * after this (the make-up window closes).
+ * after this (yesterday can't be logged any more).
  */
 export function morningDue(now: Instant, closedAt: number, recipientTz: string, until?: number) {
   const t = ms(now);

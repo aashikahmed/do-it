@@ -1,5 +1,5 @@
 // Same days, your own number. Build pacts only: the number is a promise, not a gate (any check-in counts), so nothing in
-// lib/streak.ts reads it. set_my_number() in SQL enforces who can set it and when.
+// lib/good-days.ts reads it. set_my_number() in SQL enforces who can set it and when.
 
 import type { Member, Pact, PactBundle } from "./data";
 import { formatValue } from "./measure";
@@ -22,10 +22,10 @@ export function withOwnNumber(b: PactBundle, me: string): PactBundle {
 }
 
 /** Yours to set until your own first check-in. */
-export function canSetNumber(b: Pick<PactBundle, "pact" | "members" | "checkins" | "changes" | "state">, me: string) {
+export function canSetNumber(b: Pick<PactBundle, "pact" | "members" | "checkins" | "changes" | "goodDays">, me: string) {
   return (
     hasNumber(b.pact) &&
-    b.state.phase !== "ended" &&
+    b.goodDays.phase !== "ended" &&
     b.members.some((m) => m.user_id === me) &&
     !b.checkins.some((c) => c.user_id === me) &&
     !b.changes.some((c) => c.user_id === me)

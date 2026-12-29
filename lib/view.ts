@@ -1,8 +1,9 @@
-import type { PactBundle } from "./data";
+import type { Member, PactBundle } from "./data";
 import { formatDay, diffDays, type Day } from "./dates";
+import { dayKind, goodDaysText, yesterdayOpen, type GoodDays } from "./good-days";
 import { unitFor } from "./measure";
-import { limitOn, planFreezes, type Cadence, type Kind, type LateOutcome } from "./streak";
-import { weekAtRisk, weekEndsText, weekNote, weekOutlook } from "./week";
+import { limitOn, type Cadence, type Kind } from "./streak";
+import { weekEndsText, weekNote } from "./week";
 
 export function listNames(names: string[], max = 2) {
   if (names.length === 0) return "";
@@ -16,55 +17,10 @@ export function firstName(name: string) {
   return name.trim().split(/\s+/)[0] || name;
 }
 
-/** how to name the link that can still be made up: "Tuesday" (daily) or "last week" (weekly) */
-export function makeUpLabel(cadence: Cadence, late: { start: Day }) {
-  return cadence === "daily" ? formatDay(late.start, { weekday: "long" }) : "last week";
-}
-
 const num = (n: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(n);
 
 export function capitalize(s: string) {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
-/** does this person still have to make up yesterday? */
-export function owesMakeUp(b: PactBundle, id: string) {
-  return !!b.state.late?.owing.includes(id);
-}
-
-/** first names of everyone else who still has to make up yesterday */
-export function othersOwingMakeUp(b: PactBundle, me: string) {
-  return (b.state.late?.owing ?? []).filter((u) => u !== me).map((u) => nameOf(b, u));
-}
-
-function nameOf(b: Pick<PactBundle, "allMembers">, id: string) {
-  return firstName(b.allMembers.find((m) => m.user_id === id)?.name ?? "Someone");
-}
-
-/** what happens to someone who still owes yesterday if they don't make it up (a freeze covers it unless told otherwise) */
-export function lateOutcome(b: Pick<PactBundle, "state">, id: string): LateOutcome | null {
-  const late = b.state.late;
-  if (!late?.owing.includes(id)) return null;
-  return late.ifMissed[id] ?? "freeze";
-}
-
-/** about to be paused when yesterday closes: their 3rd quiet day, or out of freezes */
-export function pausingSoon(b: Pick<PactBundle, "state">, id: string) {
-  const o = lateOutcome(b, id);
-  return o === "quiet" || o === "out";
-}
-
-/**
- * First names of everyone else whose missed yesterday would break the chain. Anyone else who owes it is covered
- * either way (their own freeze, or a pause), so nobody waits on them.
- */
-export function othersRiskingChain(b: PactBundle, me: string) {
-  return (b.state.late?.owing ?? []).filter((u) => u !== me && lateOutcome(b, u) === "break").map((u) => nameOf(b, u));
-}
-
-/** "3 quiet days" (daily) or "a quiet week" (weekly) */
-export function quietSpan(cadence: Cadence) {
-  return cadence === "daily" ? "3 quiet days" : "a quiet week";
 }
 
 const WEEKDAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
@@ -124,7 +80,7 @@ export function pactName(p: Nameable) {
 export function inviteText(p: Nameable & { emoji?: string | null }) {
   const emoji = (p.emoji ?? "").trim();
   const lead = emoji ? `${emoji} ` : "";
-  const tail = "Let's not break the chain.";
+  const tail = "Every good day counts.";
   const subject = inSentence(p.subject ?? "");
   if (p.kind === "break" && subject) return `${lead}${givesUpAll(p) ? "Give up" : "Cut down on"} ${subject} with me. ${tail}`;
   const name = pactName(p);
@@ -169,43 +125,6 @@ export function cadenceText(p: ScheduleBits) {
   return `${freq} for ${weeks} weeks`;
 }
 
-/** Has the chain paused this person (3 quiet days, or a miss with no freezes left)? Their next check-in brings them back. */
-export function isPaused(b: Pick<PactBundle, "state">, id: string) {
-  return !!b.state.paused[id];
-}
-
-/** Has this person made a check-in that counts? Until then the chain doesn't count them (see countsFrom). */
-export function hasStarted(b: Pick<PactBundle, "state">, id: string) {
-  return !!b.state.countsFrom[id];
-}
-
-/**
- * In the pact and free to check in now, but not counted by the chain yet: they haven't checked in at all, or they
- * joined mid-pact and count from the next period (joining never reopens a period the group already closed).
- */
-export function isStarting(b: Pick<PactBundle, "state" | "members">, id: string) {
-  const cur = b.state.current;
-  return b.state.phase === "active" && !!cur && b.members.some((m) => m.user_id === id) && !cur.required.includes(id);
-}
-
-/**
- * When the chain starts counting someone: after their first check-in, or once started, "from tomorrow" (or "from
- * Monday", the next pact week). Counting after the last period means this round ends first. No full stop, callers add one.
- */
-export function chainCountsText(b: Pick<PactBundle, "state" | "members" | "today">, id: string, who: "you" | "them") {
-  if (b.state.paused[id]) return `The chain counts ${who} again from ${who === "you" ? "your" : "their"} next check-in`;
-  const from = b.state.countsFrom[id];
-  if (!from) return `The chain starts counting ${who} after ${who === "you" ? "your" : "their"} first check-in`;
-  if (from > b.state.endDate) return `This round ends before the chain counts ${who}`;
-  const when = diffDays(b.today, from) === 1 ? "tomorrow" : formatDay(from, { weekday: "long" });
-  return `The chain counts ${who} from ${when}`;
-}
-
-export function streakUnit(b: Pick<PactBundle, "pact">, n: number) {
-  const u = b.pact.cadence === "daily" ? "day" : "week";
-  return n === 1 ? u : `${u}s`;
-}
-
 export function startsText(start: string, today: string) {
   const d = diffDays(today, start);
   if (d <= 0) return "Starts today";
@@ -213,134 +132,141 @@ export function startsText(start: string, today: string) {
   return `Starts ${formatDay(start)}`;
 }
 
-export function progressText(b: PactBundle) {
-  const { state, pact } = b;
-  if (state.phase === "upcoming") return startsText(pact.start_date, b.today);
+export function progressText(b: Pick<PactBundle, "goodDays" | "pact" | "today">) {
+  const { goodDays: g, pact } = b;
+  if (g.phase === "upcoming") return startsText(pact.start_date, b.today);
   const round = pact.round > 1 ? `Round ${pact.round}` : "";
-  if (state.phase === "ended") return round ? `${round} finished` : "Finished";
+  if (g.phase === "ended") return round ? `${round} finished` : "Finished";
   // weeks run from the pact's own start day, so always say which day this one ends
-  const ends = state.current ? `, ${weekEndsText(state.current.end, b.today)}` : "";
-  const where =
-    pact.cadence === "daily" ? `day ${state.dayNumber} of ${pact.duration_days}` : `week ${(state.current?.index ?? 0) + 1} of ${state.periods.length}${ends}`;
-  return round ? `${round}, ${where}` : where[0].toUpperCase() + where.slice(1);
+  const where = g.week ? `week ${g.week.number} of ${g.week.of}, ${weekEndsText(g.week.end, b.today)}` : `day ${g.dayNumber} of ${pact.duration_days}`;
+  return round ? `${round}, ${where}` : capitalize(where);
 }
 
-export type Tone = "act" | "wait" | "done" | "info" | "risk";
+/** "25 between you", once a group has any; null for solo pacts, where it would only repeat their own number */
+export function betweenText(g: Pick<GoodDays, "people" | "between">) {
+  return Object.keys(g.people).length > 1 && g.between > 0 ? `${g.between} between you` : null;
+}
+
+/** act: something to do today. wait: someone else still has today to log. done: nothing left today. info: the rest. */
+export type Tone = "act" | "wait" | "done" | "info";
 
 /** One line that tells the viewer what's going on in this pact right now. */
 export function statusLine(b: PactBundle, me: string): { text: string; tone: Tone } {
-  const { state, members, pact } = b;
+  const { goodDays: g, members, pact } = b;
   const others = members.filter((m) => m.user_id !== me);
-  if (state.phase === "upcoming") {
-    return others.length ? { text: `${startsText(pact.start_date, b.today)} with ${listNames(others.map((m) => firstName(m.name)))}`, tone: "info" } : { text: "Invite someone before it starts", tone: "info" };
+  if (g.phase === "upcoming") {
+    return others.length ? { text: `${startsText(pact.start_date, b.today)} with ${names(others)}`, tone: "info" } : { text: "Invite someone before it starts", tone: "info" };
   }
-  if (pact.kind === "break") {
-    if (owesYesterdayAnswer(b, me)) return { text: "How did yesterday go?", tone: "act" };
-    const risky = othersRiskingChain(b, me);
-    if (risky.length) return { text: `Waiting on ${listNames(risky)} to answer for yesterday`, tone: "wait" };
+  if (owesYesterdayAnswer(b, me)) return { text: "How did yesterday go?", tone: "act" };
+  if (g.phase === "ended") {
+    if (yesterdayAsk(b, me)) return { text: "That was the last day. You can still log it.", tone: "info" };
+    const total = `${goodDaysText(g.people[me]?.good ?? 0)} in ${g.possible.total}`;
+    const between = betweenText(g);
+    return { text: between ? `${total}, and ${between}` : total, tone: "info" };
   }
-  if (state.late) {
-    const day = makeUpLabel(pact.cadence, state.late);
-    if (owesMakeUp(b, me)) return { text: `${capitalize(day)} is still open. Make it up today.`, tone: "risk" };
-    const risky = othersRiskingChain(b, me);
-    if (risky.length) return { text: `Waiting on ${listNames(risky)} to make up ${day}`, tone: "wait" };
-  }
-  if (state.phase === "ended") {
-    const unit = pact.cadence === "daily" ? "days" : "weeks";
-    return { text: `${state.completion.done + state.periods.filter((p) => p.status === "frozen").length} of ${state.completion.total} ${unit} closed`, tone: "info" };
-  }
-  // with yesterday still open, the make-up card handles any older misses
-  if (state.repair && !state.late) return { text: `Streak broke. A freeze can save it.`, tone: "risk" };
   if (pact.kind === "break") return breakLine(b, me);
 
-  const cur = state.current!;
-  const need = state.need;
-  const owes = (id: string) =>
-    pact.cadence === "daily" ? !b.checkins.some((c) => c.user_id === id && c.day === b.today) : (cur.counts[id] ?? 0) < need;
-  const iOwe = owes(me);
-  // someone being paused at midnight doesn't count toward today either way, and nor does someone who can't make
-  // this week anymore (their own freeze or a pause settles it), unless the streak hangs on them
-  const lostWeek = (id: string) => {
-    const o = weekOutlook(b, id);
-    return o?.pace === "short" && o.ifShort !== "break";
-  };
-  const othersOwing = others.filter((m) => cur.required.includes(m.user_id) && owes(m.user_id) && !pausingSoon(b, m.user_id) && !lostWeek(m.user_id));
-  const othersDone = others.filter((m) => !owes(m.user_id));
+  const line = g.cadence === "weekly" ? weekLine(b, me, others) : todayLine(b, me, others);
+  // offered, never counted as something to do: maybe they didn't do it, and that's fine
+  return yesterdayAsk(b, me) ? { ...line, text: `${line.text.replace(/\.$/, "")}. You can still log yesterday.` } : line;
+}
 
-  if (isPaused(b, me)) {
-    const why = state.paused[me].why === "out" ? "You were out of freezes, so you're paused." : `You're paused after ${pact.cadence === "daily" ? "3 quiet days" : "a quiet week"}.`;
-    return { text: `${why} Check in to jump back in.`, tone: "info" };
-  }
-  if (isStarting(b, me) && iOwe) {
-    const start = pact.cadence === "daily" ? "Check in today." : "Log your days this week.";
-    return { text: `You're in. ${start} ${chainCountsText(b, me, "you")}.`, tone: "info" };
-  }
-  if (pact.cadence === "weekly" && iOwe) {
-    const o = weekOutlook(b, me);
-    const note = o && weekNote(o, b.today);
-    if (o && note) return { text: note.replace(/\.$/, ""), tone: weekAtRisk(o) ? "risk" : o.pace === "short" ? "info" : "act" };
-    return { text: `${need - (cur.counts[me] ?? 0)} more this week`, tone: "act" };
-  }
-  if (iOwe) {
+const names = (people: { name: string }[]) => listNames(people.map((m) => firstName(m.name)));
+
+/** Someone who joined a pact the others already started. Not on the first day: everybody is new then. */
+function isNew(g: GoodDays, me: string) {
+  return g.dayNumber > 1 && !g.people[me]?.started && Object.values(g.people).some((p) => p.here && p.started);
+}
+
+/** Daily build pacts: whose turn it is today. */
+function todayLine(b: PactBundle, me: string, others: Member[]): { text: string; tone: Tone } {
+  const g = b.goodDays;
+  if (dayKind(g, me, b.today) === "today") {
+    const did = others.filter((m) => dayKind(g, m.user_id, b.today) === "good");
+    if (isNew(g, me)) return { text: "You're in. Check in for your first good day.", tone: "act" };
     if (!others.length) return { text: "Your turn today", tone: "act" };
-    if (othersDone.length) return { text: `${listNames(othersDone.map((m) => firstName(m.name)))} did it. Your turn.`, tone: "act" };
-    return { text: "Nobody's in yet. Go first.", tone: "act" };
+    return { text: did.length ? `${names(did)} did it. Your turn.` : "Nobody's in yet. Go first.", tone: "act" };
   }
-  if (!others.length) return { text: "Done. Invite someone to share the chain.", tone: "done" };
-  if (othersOwing.length) return { text: `Waiting on ${listNames(othersOwing.map((m) => firstName(m.name)))}`, tone: "wait" };
-  // the chain is safe, but someone in the pact hasn't checked in even once, or is paused
-  const notYet = others.filter((m) => !hasStarted(b, m.user_id) && owes(m.user_id));
-  const away = others.filter((m) => isPaused(b, m.user_id) && owes(m.user_id));
-  const quiet = others.filter((m) => lateOutcome(b, m.user_id) === "quiet" && owes(m.user_id));
-  // weekly: nothing logged all week and too few days left to make it, so the week's end pauses them
-  const silent = others.filter((m) => weekOutlook(b, m.user_id)?.ifShort === "quiet");
-  const out = others.filter((m) => lateOutcome(b, m.user_id) === "out" && owes(m.user_id));
-  if (notYet.length || away.length || quiet.length || out.length || silent.length) {
-    const names = (xs: typeof others) => listNames(xs.map((m) => firstName(m.name)));
-    const bits = [
-      notYet.length ? `${names(notYet)} ${notYet.length === 1 ? "hasn't" : "haven't"} started yet.` : "",
-      away.length ? `${names(away)} ${away.length === 1 ? "is" : "are"} paused.` : "",
-      quiet.length ? `${names(quiet)} ${quiet.length === 1 ? "has" : "have"} been quiet for ${pact.cadence === "daily" ? "3 days" : "a week"}.` : "",
-      out.length ? `${names(out)} ${out.length === 1 ? "is" : "are"} out of freezes.` : "",
-      silent.length ? `${names(silent)} ${silent.length === 1 ? "hasn't" : "haven't"} logged anything this week.` : "",
-    ].filter(Boolean);
-    return { text: `${pact.cadence === "daily" ? "Done for today" : "Target hit this week"}. ${bits.join(" ")}`, tone: "done" };
+  if (!others.length) return yesterdayAsk(b, me) ? { text: "Done for today", tone: "done" } : { text: "Done. Invite someone to join you.", tone: "done" };
+  return othersLine(b, others, (u) => (dayKind(g, u, b.today) === "today" ? "open" : "in"), { mine: "Done for today", all: "Everyone's in today" });
+}
+
+/** Weekly build pacts: the pace, as information. A target that's out of reach costs nothing, so it never sounds like it does. */
+function weekLine(b: PactBundle, me: string, others: Member[]): { text: string; tone: Tone } {
+  const g = b.goodDays;
+  if (g.people[me]?.week?.pace !== "met") {
+    if (isNew(g, me)) return { text: "You're in. Check in for your first good day.", tone: "act" };
+    const open = dayKind(g, me, b.today) === "today" && g.people[me]?.week?.pace !== "out";
+    return { text: (weekNote(g, me) ?? "").replace(/\.$/, ""), tone: open ? "act" : "info" };
   }
-  return { text: pact.cadence === "daily" ? "Everyone's in today" : "Everyone hit the target this week", tone: "done" };
+  if (!others.length) return { text: "Target met this week. More days still count.", tone: "done" };
+  const paceOf = (u: string) => g.people[u]?.week?.pace;
+  return othersLine(b, others, (u) => (paceOf(u) === "met" ? "in" : paceOf(u) === "out" ? "past" : "open"), { mine: "Target met this week", all: "Everyone met the target this week" });
+}
+
+/**
+ * The viewer is done: who still has something to log, and who hasn't started or has gone quiet. Said as it is, no more.
+ * past: someone whose week can't reach the target any more. Nobody's waiting on them, so they aren't mentioned.
+ */
+function othersLine(b: PactBundle, others: Member[], of: (userId: string) => "in" | "open" | "past", text: { mine: string; all: string }): { text: string; tone: Tone } {
+  const g = b.goodDays;
+  const not = others.filter((m) => of(m.user_id) !== "in");
+  const notYet = not.filter((m) => !g.people[m.user_id]?.started);
+  const quiet = not.filter((m) => g.people[m.user_id]?.quietSince);
+  const togo = not.filter((m) => of(m.user_id) === "open" && !notYet.includes(m) && !quiet.includes(m));
+  if (togo.length) return { text: `${text.mine}. ${names(togo)} ${togo.length === 1 ? "is" : "are"} still to go.`, tone: "wait" };
+  const bits = [
+    notYet.length ? `${names(notYet)} ${notYet.length === 1 ? "hasn't" : "haven't"} started yet.` : "",
+    quiet.length === 1 ? `${names(quiet)} has been quiet since ${sinceDay(g.people[quiet[0].user_id].quietSince!, b.today)}.` : "",
+    quiet.length > 1 ? `${names(quiet)} have been quiet for a while.` : "",
+  ].filter(Boolean);
+  return { text: bits.length ? `${text.mine}. ${bits.join(" ")}` : not.length ? text.mine : text.all, tone: "done" };
+}
+
+/** "Tuesday", or "Nov 3" once a weekday could mean two of them */
+export function sinceDay(day: Day, today: Day) {
+  return diffDays(day, today) < 7 ? formatDay(day, { weekday: "long" }) : formatDay(day, { month: "short", day: "numeric" });
 }
 
 /** Where a break pact stands right now. Never a nudge to answer today: the app asks in the morning. */
 function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
-  const { state, pact } = b;
-  const cur = state.current!;
-  const what = subjectOf(pact);
-  if (cur.rest) return { text: "Day off today", tone: "info" };
-  if (cur.status === "missed") return { text: "Back at it tomorrow", tone: "info" };
-  if (pact.cadence === "weekly") {
-    const allowed = allowedDays(pact);
-    const left = Math.max(0, allowed - (cur.slips[me] ?? 0));
-    const until = cur.end === b.today ? "today" : `until ${formatDay(cur.end, { weekday: "long" })}`;
-    return { text: left === 0 ? `No ${what} days left ${until}` : `${left} of ${allowed} ${what} ${allowed === 1 ? "day" : "days"} left ${until}`, tone: "info" };
+  const { goodDays: g, pact } = b;
+  const mine = g.people[me];
+  const n = mine?.good ?? 0;
+  const today = dayKind(g, me, b.today);
+  if (today === "off") return { text: "Day off today", tone: "info" };
+  // they gave in: what they have is still theirs
+  if (today === "bad") return { text: n === 0 ? "Tomorrow is a new day" : n === 1 ? "Your good day is still yours" : `Your ${goodDaysText(n)} are still yours`, tone: "info" };
+  if (mine?.week) {
+    const { count, target, pace } = mine.week;
+    return pace === "met" ? { text: "Target met this week", tone: "done" } : { text: `${count} of ${target} this week`, tone: "info" };
   }
-  const n = state.streak;
   if (n === 0) return { text: "A fresh start today", tone: "info" };
+  // "3 days without soda" would read as a run, and after a slip it isn't one
+  if (mine?.days.includes("bad")) return { text: goodDaysText(n), tone: "done" };
   const days = n === 1 ? "day" : "days";
-  return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${what}`, tone: "done" };
+  return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${inSentence(subjectOf(pact))}`, tone: "done" };
 }
 
-/**
- * Break pacts: does this person still need to answer for yesterday? Daily pacts: yesterday's link is waiting on
- * them. Weekly ones: every day counts toward the week, so any unanswered yesterday in a week that's still open.
- */
-export function owesYesterdayAnswer(b: PactBundle, userId: string) {
-  if (b.pact.kind !== "break") return false;
-  const y = b.yesterday;
-  if (y < b.pact.start_date || y > b.state.endDate) return false;
-  const p = b.state.periods.find((x) => x.start <= y && y <= x.end);
-  if (!p || p.rest || !p.required.includes(userId)) return false;
-  if (p.status !== "late" && p.status !== "open") return false;
-  if (p.status === "late" && !p.owing.includes(userId)) return false;
-  return answerOn(b, userId, y) === null;
+/** Go again brings everyone along, in the moment the new round is made: they didn't just join. */
+export function cameAlong(pact: Pick<PactBundle["pact"], "round" | "created_at">, m: Pick<Member, "joined_at">) {
+  return pact.round > 1 && Date.parse(m.joined_at) <= Date.parse(pact.created_at);
+}
+
+/** The roster's words for someone with no entry yet. */
+export function notStartedText(b: Pick<PactBundle, "pact" | "yesterday">, m: Pick<Member, "joined_at">) {
+  if (m.joined_at.slice(0, 10) < b.yesterday) return "Hasn't started yet";
+  return cameAlong(b.pact, m) ? "Not yet" : "Just joined";
+}
+
+/** Break pacts: does this person still need to answer for yesterday? */
+export function owesYesterdayAnswer(b: Pick<PactBundle, "goodDays">, userId: string) {
+  return b.goodDays.kind === "break" && yesterdayOpen(b.goodDays, userId);
+}
+
+/** Build pacts: is yesterday worth offering, in case they did it and forgot to log it? */
+export function yesterdayAsk(b: Pick<PactBundle, "goodDays">, userId: string) {
+  return b.goodDays.kind !== "break" && yesterdayOpen(b.goodDays, userId);
 }
 
 /** A break pact's answer for a day: "yes" (stayed off it / within the limit), "no" (gave in), or none yet. */
@@ -352,68 +278,17 @@ export function answerOn(b: PactBundle, userId: string, day: Day): "yes" | "no" 
   return limit !== null && c.value !== null && c.value > limit ? "no" : "yes";
 }
 
-/** has this person done their part for the current period (today for daily, the weekly target for weekly)? */
-export function didTheirPart(b: PactBundle, id: string) {
-  const cur = b.state.current;
-  if (!cur) return false;
-  if (b.pact.cadence === "daily") return b.checkins.some((c) => c.user_id === id && c.day === b.today);
-  return (cur.counts[id] ?? 0) >= b.state.need;
+/** has this person done their part: today on daily pacts, the week's target on weekly ones? */
+export function didTheirPart(b: Pick<PactBundle, "goodDays" | "today">, id: string) {
+  const g = b.goodDays;
+  if (g.phase !== "active") return false;
+  return g.cadence === "weekly" ? g.people[id]?.week?.pace === "met" : dayKind(g, id, b.today) === "good";
 }
 
-export function needsMe(b: PactBundle, me: string) {
+/** Is there something for them to do in this pact today? */
+export function needsMe(b: Pick<PactBundle, "goodDays" | "today">, me: string) {
   // break pacts only ever need you for yesterday; today is answered when you like, never chased
-  if (b.pact.kind === "break") return owesYesterdayAnswer(b, me);
-  if (b.state.phase !== "active" || !b.state.current) return false;
-  if (!b.state.current.required.includes(me)) return false;
-  if (b.pact.cadence === "daily") return !b.checkins.some((c) => c.user_id === me && c.day === b.today);
-  return (b.state.current.counts[me] ?? 0) < b.state.need;
-}
-
-/** your own freezes left in this pact */
-export function myFreezes(b: Pick<PactBundle, "state">, me: string) {
-  return b.state.freezesLeftBy[me] ?? 0;
-}
-
-/**
- * What tapping "use a freeze" for `periods` would do, from `me`'s side: whether it can, the button, and one line on
- * whose freezes it uses. Each person's miss uses their own; when they're out, `me` gives one of theirs.
- */
-export function freezeOffer(b: Pick<PactBundle, "state" | "members">, me: string, periods: Day[]) {
-  const plan = planFreezes(b.state, periods, me);
-  const name = (u: string) => firstName(b.members.find((m) => m.user_id === u)?.name ?? "Someone");
-  const n = plan.payments.length;
-  const mine = myFreezes(b, me);
-  const notes: string[] = [];
-  const own = plan.payments.filter((p) => p.paidBy === me && p.covers === me).length;
-  if (own) notes.push(`Uses ${own === 1 ? "1" : own} of your ${mine}.`);
-  const theirs = [...new Set(plan.payments.filter((p) => p.paidBy === p.covers && p.covers !== me).map((p) => p.covers))];
-  if (theirs.length) notes.push(theirs.length === 1 ? `Uses one of ${name(theirs[0])}'s own freezes.` : `Uses ${listNames(theirs.map(name))}'s own freezes.`);
-  if (plan.gifts.length) {
-    const g = listNames(plan.gifts.map(name));
-    notes.push(`${g} ${plan.gifts.length === 1 ? "is" : "are"} out, so ${plan.gifts.length === 1 ? "it comes" : "they come"} from yours (${mine} left).`);
-  }
-  if (!plan.ok) {
-    if (plan.stuck.includes(me)) {
-      const givers = b.members.filter((m) => m.user_id !== me && myFreezes(b, m.user_id) > 0).map((m) => firstName(m.name));
-      notes.splice(0, notes.length, `You're out of freezes.${givers.length ? ` ${listNames(givers)} can give you one.` : ""}`);
-    } else {
-      const s = listNames(plan.stuck.map(name));
-      notes.splice(0, notes.length, `${s} ${plan.stuck.length === 1 ? "is" : "are"} out of freezes, and so are you.`);
-    }
-  }
-  const button = plan.gifts.length
-    ? `🎁 Give ${listNames(plan.gifts.map(name))} ${n === 1 ? "a freeze" : `${n} freezes`}`
-    : `🧊 Use ${n === 1 ? "a freeze" : `${n} freezes`}`;
-  return { ok: plan.ok, n, button, note: notes.join(" "), gifts: plan.gifts, payments: plan.payments };
-}
-
-/**
- * What a miss of yours does now: your own freeze covers it, or (out of freezes) you're paused and the chain carries
- * on without you. Only alone, with no freezes left, does it break. One or two sentences, ends with a full stop.
- */
-export function missOutcome(b: Pick<PactBundle, "state" | "members">, me: string) {
-  const left = myFreezes(b, me);
-  if (left > 0) return `One of your freezes covers it, so the streak keeps going. You'll have ${left - 1} left.`;
-  if (b.members.length > 1) return "You're out of freezes, so you're paused and the chain carries on without you. Check in any day to jump back in.";
-  return `You're out of freezes, so the chain breaks. Your best stays ${b.state.best}.`;
+  if (b.goodDays.kind === "break") return owesYesterdayAnswer(b, me);
+  // once today is logged there's nothing left to do, even in a week with more to go
+  return dayKind(b.goodDays, me, b.today) === "today" && !didTheirPart(b, me);
 }

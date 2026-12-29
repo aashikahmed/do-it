@@ -20,7 +20,7 @@ async function Pact({ params }: { params: PageProps<"/p/[id]">["params"] }) {
   if (!me.name) redirect(`/welcome?next=/p/${id}`);
   if (!bundle) notFound();
   // one level up, for the finish screen
-  const up = bundle.state.phase === "ended" ? nextLevel(bundle.pact) : null;
+  const up = bundle.goodDays.phase === "ended" ? nextLevel(bundle.pact) : null;
   return (
     <>
       <Fresh stamp={at} />

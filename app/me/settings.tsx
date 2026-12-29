@@ -119,7 +119,7 @@ export function Settings({ me, email, googlePhoto }: { me: Me; email: string; go
           </button>
         )}
         <p className="mt-3 text-[14px] leading-snug text-ink-3">
-          You&apos;ll hear when a partner checks in or nudges you, and in your evening if the chain is at risk.
+          You&apos;ll hear when a partner checks in or nudges you, and get a reminder when a day is still open.
         </p>
       </section>
 
@@ -136,11 +136,12 @@ export function Settings({ me, email, googlePhoto }: { me: Me; email: string; go
       )}
 
       <section className="mt-3 rounded-[24px] bg-paper p-4 text-[15px] leading-snug text-ink-2">
-        <p className="text-[17px] font-bold text-ink">How the chain works</p>
-        <p className="mt-2">Each day (or week) is one link. It closes when everyone in the pact checks in. You only count from your first check-in, so someone who joins and never starts can&apos;t break it.</p>
-        <p className="mt-2">Missed a day, or forgot to log it? You can make it up the next day, until midnight. Only yesterday, never older days.</p>
-        <p className="mt-2">If it really was a miss, one of your own freezes covers it, automatically. You get one for every 10 days of a pact.</p>
-        <p className="mt-2">Out of freezes, or quiet for 3 days in a row (a whole week, on weekly pacts), and you&apos;re paused: the chain carries on without you, and your next check-in brings you back. It only breaks when nobody kept the day.</p>
+        <p className="text-[17px] font-bold text-ink">How good days work</p>
+        <p className="mt-2">A day you check in is a good day. When you&apos;re breaking a habit, it&apos;s a day you stayed off it, or within your limit.</p>
+        <p className="mt-2">They&apos;re your own, and yours to keep. A day you miss never takes one away, and nobody can lose one for you. With other people in the pact, you also see the total between you.</p>
+        <p className="mt-2">A weekly target is a pace to aim for. Days past it still count, and missing it costs nothing.</p>
+        <p className="mt-2">Forgot to log yesterday? You can until midnight. Older days can be changed from the pact.</p>
+        <p className="mt-2">After 3 days with nothing logged, or 7 on weekly pacts, the others can see you&apos;ve been quiet and send you a nudge. Your reminders stop while they carry on, until you log something again.</p>
       </section>
 
       <button onClick={signOut} className="mt-6 h-14 w-full rounded-2xl text-[16px] font-bold text-ember">

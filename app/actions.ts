@@ -3,7 +3,7 @@
 import { after } from "next/server";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { getPactForUser, requireUser, type Pact } from "@/lib/data";
+import { requireUser, type Pact } from "@/lib/data";
 import { notifyCheckin } from "@/lib/notify";
 import { sendPush } from "@/lib/push";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,8 +12,7 @@ import { breakModeOf, changesBody, draftRules } from "@/lib/edit";
 import { ideaById } from "@/lib/explore/catalog";
 import { nextLevel } from "@/lib/explore/levels";
 import { createSchema, type CreateInput } from "@/lib/pact-input";
-import { breakTitle, firstName, inSentence, listNames, makeUpLabel, subjectOf } from "@/lib/view";
-import { planFreezes } from "@/lib/streak";
+import { breakTitle, firstName, inSentence, subjectOf } from "@/lib/view";
 import { deadlineText, pactDeadline, tzFor } from "@/lib/reminders";
 import { dayName, weekEndOn, weeksRun } from "@/lib/week";
 
@@ -34,15 +33,12 @@ function friendly(msg: string | undefined) {
   const known = [
     "You can only check in for today or yesterday",
     "That day is outside this pact",
-    "No freezes left",
-    "Only missed days can be frozen",
     "This invite link is not valid",
     "This pact has already finished",
     "This pact is full (10 people max)",
     "Start date must be within the next two weeks",
     "Unknown timezone",
     "You left this pact, so you can't rejoin it",
-    "There's nothing to freeze right now",
     "Pact not found",
     "This pact is still going",
     "This pact has no number to set",
@@ -51,18 +47,15 @@ function friendly(msg: string | undefined) {
     "Pick two to four ideas",
     "That's plenty of links for today",
     "That's plenty for today. Thank you",
-    "Only yesterday can be made up",
-    "Only yesterday can be called a miss",
     "You can answer for today from 6pm",
     "This pact asks about each day the next morning",
     "You said you gave in that day",
     "You can only say so about today or yesterday",
+    "Nothing to take back",
     "Say what you're giving up",
     "Set a daily limit",
     "You can change a day once it's over",
     "This round can't be changed any more",
-    "Days off always count",
-    "You have no freezes left",
     "Check the number and try again",
     "There's nothing to save",
     "That's too many days at once",
@@ -72,6 +65,8 @@ function friendly(msg: string | undefined) {
   ];
   const hit = known.find((k) => msg.includes(k));
   if (hit) return hit;
+  // set_day() says "Days off always count", from when they did
+  if (msg.includes("Days off always count")) return "That's a day off, so there's nothing to change";
   if (msg.includes("duplicate key")) return "Already done.";
   console.error(msg);
   return "Something went wrong. Try again.";
@@ -206,7 +201,7 @@ export async function joinPact(code: string, number?: number | null): Promise<Ac
         {
           title: `${pact.emoji} ${name} is in`,
           // break pacts never name the habit in a notification
-          body: pact.kind === "break" ? `${firstName(name)} joined. The chain is shared now.` : `${name} joined ${pact.title}. The chain is shared now.`,
+          body: pact.kind === "break" ? `${firstName(name)} joined. You're in this together now.` : `${name} joined ${pact.title}. You're in this together now.`,
           url: `/p/${id}`,
           tag: `pact-${id}`,
         },
@@ -407,8 +402,6 @@ const checkinSchema = z.object({
   value: z.number().min(0).max(999999).nullable().optional(),
   note: z.string().trim().max(280).nullable().optional(),
   feel: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable().optional(),
-  /** yesterday only: "I'm doing it today to make up" rather than "I did it, I forgot to log" */
-  madeUp: z.boolean().optional(),
 });
 
 export async function checkIn(input: z.input<typeof checkinSchema>): Promise<ActionResult<{ created: boolean }>> {
@@ -436,8 +429,7 @@ export async function checkIn(input: z.input<typeof checkinSchema>): Promise<Act
     return { ok: true, data: { created: false } };
   }
 
-  const madeUp = v.when === "yesterday" && !!v.madeUp;
-  const { error } = await supabase.from("checkins").insert({ pact_id: v.pactId, user_id: userId, day: v.day, made_up: madeUp, ...row });
+  const { error } = await supabase.from("checkins").insert({ pact_id: v.pactId, user_id: userId, day: v.day, ...row });
   if (error) {
     if (error.message.includes("duplicate key")) return { ok: true, data: { created: false } };
     return fail(friendly(error.message));
@@ -485,8 +477,8 @@ export async function undoCheckIn(input: { pactId: string; day: string }): Promi
 
 /**
  * Change one of your own days from Activity: any day of the round that's over, until a week after it ends.
- * did = I did it (break pacts: I stayed off it), otherwise I missed it (I gave in). freeze = cover a miss with one of
- * your own freezes. The database checks the rules and keeps what the day said before. Quiet on purpose: no push.
+ * did = I did it (break pacts: I stayed off it), otherwise I didn't (I gave in). The database checks the rules and
+ * keeps what the day said before. Quiet on purpose: no push.
  */
 export async function setDay(input: {
   pactId: string;
@@ -495,8 +487,7 @@ export async function setDay(input: {
   value?: number | null;
   note?: string | null;
   feel?: 1 | 2 | 3 | null;
-  freeze?: boolean;
-}): Promise<ActionResult<{ frozen: boolean }>> {
+}): Promise<ActionResult> {
   const parsed = z
     .object({
       pactId: uuid,
@@ -505,37 +496,36 @@ export async function setDay(input: {
       value: z.number().min(0).max(999999).nullable().optional(),
       note: z.string().trim().max(280).nullable().optional(),
       feel: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable().optional(),
-      freeze: z.boolean().optional(),
     })
     .safeParse(input);
   if (!parsed.success) return fail("Check the details and try again");
   const v = parsed.data;
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.rpc("set_day", {
+  const { error } = await supabase.rpc("set_day", {
     p_pact: v.pactId,
     p_day: v.day,
     p_did: v.did,
     p_value: v.did ? (v.value ?? null) : null,
     p_note: v.did ? v.note || null : null,
     p_feel: v.did ? (v.feel ?? null) : null,
-    p_freeze: !!v.freeze,
+    p_freeze: false,
   });
   if (error) return fail(friendly(error.message));
   refresh();
-  return { ok: true, data: { frozen: !!(data as { frozen?: boolean } | null)?.frozen } };
+  return { ok: true };
 }
 
 /**
  * Break pacts: take back today's "I gave in" (held from Activity). Today goes back to unanswered, like Undo on a
- * yes, and the freeze it spent comes back. Quiet: no push.
+ * yes. Quiet: no push.
  */
-export async function takeBackMiss(pactId: string): Promise<ActionResult<{ refunded: boolean }>> {
+export async function takeBackMiss(pactId: string): Promise<ActionResult> {
   if (!uuid.safeParse(pactId).success) return fail("Pact not found");
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.rpc("take_back_miss", { p_pact: pactId });
+  const { error } = await supabase.rpc("take_back_miss", { p_pact: pactId });
   if (error) return fail(friendly(error.message));
   refresh();
-  return { ok: true, data: { refunded: !!(data as { refunded?: boolean } | null)?.refunded } };
+  return { ok: true };
 }
 
 /**
@@ -564,9 +554,9 @@ export async function setDays(input: { pactId: string; days: { day: string; did:
   return { ok: true, data: { saved: Number(data ?? 0) } };
 }
 
-// ───────────────────────── nudges & freezes ─────────────────────────
+// ───────────────────────── nudges & reactions ─────────────────────────
 
-/** about: "today" (still on for today?), "yesterday" (make it up / answer for it), "start" (just joined, get going), "back" (paused, come back) */
+/** about: "today" (still on for today?), "yesterday" (log it / answer for it), "start" (just joined, get going), "back" (gone quiet, come back) */
 export async function nudge(input: { pactId: string; toUser: string; about?: "today" | "yesterday" | "start" | "back" }): Promise<ActionResult> {
   if (!uuid.safeParse(input.pactId).success || !uuid.safeParse(input.toUser).success) return fail("Can't nudge right now");
   const { supabase, userId } = await requireUser();
@@ -585,11 +575,11 @@ export async function nudge(input: { pactId: string; toUser: string; about?: "to
     pact.kind === "break"
       ? `${pact.emoji} How did yesterday go? Answer before ${until}.`
       : input.about === "yesterday"
-      ? `${pact.emoji} ${pact.title}. There's still time to make up yesterday.`
+      ? `${pact.emoji} ${pact.title}. If you did it yesterday, you can still log it.`
       : input.about === "start"
       ? `${pact.emoji} ${pact.title}. You're in. Check in today to get going.`
       : input.about === "back"
-      ? `${pact.emoji} ${pact.title}. Check in today and you're back in the chain.`
+      ? `${pact.emoji} ${pact.title}. Check in today to pick it back up.`
       : pact.cadence === "weekly"
       ? `${pact.emoji} ${pact.title}. Still on for this week? It ends ${dayName(weekEndOn(pact, today), today)}.`
       : `${pact.emoji} ${pact.title}. Still on for today?`;
@@ -633,106 +623,19 @@ export async function setHeart(input: { pactId: string; checkinId: string; on: b
 }
 
 /**
- * Freeze the missed run before today. `older` leaves out yesterday's link when it can still be made up,
- * so you can freeze the day before and make up yesterday.
+ * Break pacts: "I gave in", about today or yesterday. Replaces a yes for that day. Nobody is pushed: partners hear how
+ * yesterday went in the morning, never in real time.
  */
-export async function applyFreeze(pactId: string, which: "all" | "older" = "all"): Promise<ActionResult<{ restored: number }>> {
+export async function callMiss(pactId: string, opts: { when?: "today" | "yesterday" } = {}): Promise<ActionResult> {
   if (!uuid.safeParse(pactId).success) return fail("Pact not found");
   const { supabase, userId } = await requireUser();
-  const bundle = await getPactForUser(supabase, pactId);
-  if (!bundle) return fail("Pact not found");
-  const repair = bundle.state.repair;
-  if (!repair) return fail("There's nothing to freeze right now");
-  const periods = which === "older" ? repair.periods.filter((p) => p !== bundle.state.late?.start) : repair.periods;
-  if (!periods.length) return fail("There's nothing to freeze right now");
-  const plan = planFreezes(bundle.state, periods, userId);
-  if (!plan.ok) return fail("No freezes left");
-  // one transaction in SQL: validates every period really was missed, pays the same way, all or nothing
-  const { error } = await supabase.rpc("use_freezes", {
-    p_pact: pactId,
-    p_periods: plan.payments.map((p) => p.period),
-    p_covers: plan.payments.map((p) => p.covers),
-  });
-  if (error) return fail(friendly(error.message));
-  // break pacts: no pushes about the habit; partners see the frozen link next time they look
-  if (bundle.pact.kind !== "break") after(async () => {
-    const name = firstName(await displayName(userId));
-    const nameOf = (u: string) => firstName(bundle.members.find((m) => m.user_id === u)?.name ?? "Someone");
-    const others = bundle.members.map((m) => m.user_id).filter((u) => u !== userId);
-    // someone else's miss paid from their own freezes: they should know it was theirs
-    const theirs = others.filter((u) => !plan.gifts.includes(u) && plan.payments.some((p) => p.covers === u && p.paidBy === u));
-    const rest = others.filter((u) => !plan.gifts.includes(u) && !theirs.includes(u));
-    const push = (to: string[], title: string, body: string) =>
-      sendPush(to, { title, body, url: `/p/${pactId}`, tag: `pact-${pactId}` });
-    await Promise.all([
-      push(plan.gifts.filter((u) => u !== userId), `🎁 ${name} gave you a freeze`, `${bundle.pact.title} streak is safe. You were out, so it came from ${name}'s.`),
-      push(theirs, `🧊 ${name} used one of your freezes`, `${bundle.pact.title} streak is safe.`),
-      push(
-        rest,
-        plan.gifts.length ? `🧊 ${name} gave ${listNames(plan.gifts.map(nameOf))} a freeze` : `🧊 ${name} used a freeze`,
-        `${bundle.pact.title} streak is safe. Don't make it a habit.`,
-      ),
-    ]);
-  });
-  refresh();
-  return { ok: true, data: { restored: repair.previous } };
-}
-
-/**
- * Build pacts: "I missed it" about yesterday. It can't be made up, so the link breaks now and the reminders stop.
- * Break pacts: "I gave in", about today or yesterday. Replaces a yes for that day, and can spend a freeze at once.
- * Partners of a break pact aren't pushed: they hear about it in the morning.
- */
-export async function callMiss(pactId: string, opts: { when?: "today" | "yesterday"; freeze?: boolean } = {}): Promise<ActionResult<{ frozen: boolean }>> {
-  if (!uuid.safeParse(pactId).success) return fail("Pact not found");
-  const { supabase, userId } = await requireUser();
-  const bundle = await getPactForUser(supabase, pactId);
-  if (!bundle) return fail("Pact not found");
-  const isBreak = bundle.pact.kind === "break";
-  const day = isBreak && opts.when === "today" ? bundle.today : bundle.yesterday;
-  const { error } = await supabase.from("misses").insert({ pact_id: pactId, user_id: userId, day });
+  const { data: pact } = await supabase.from("pacts").select("timezone,kind").eq("id", pactId).maybeSingle();
+  if (!pact || pact.kind !== "break") return fail("Pact not found");
+  const today = todayIn(pact.timezone);
+  const { error } = await supabase.from("misses").insert({ pact_id: pactId, user_id: userId, day: opts.when === "today" ? today : addDays(today, -1) });
   if (error && !error.message.includes("duplicate key")) return fail(friendly(error.message));
-  if (isBreak) {
-    let frozen = false;
-    if (opts.freeze) {
-      const fresh = await getPactForUser(supabase, pactId);
-      const repair = fresh?.state.repair;
-      const plan = repair ? planFreezes(fresh.state, repair.periods, userId) : null;
-      if (plan?.ok && plan.payments.length) {
-        const { error: fe } = await supabase.rpc("use_freezes", {
-          p_pact: pactId,
-          p_periods: plan.payments.map((p) => p.period),
-          p_covers: plan.payments.map((p) => p.covers),
-        });
-        if (fe) return fail(friendly(fe.message));
-        frozen = true;
-      }
-    }
-    refresh();
-    return { ok: true, data: { frozen } };
-  }
-  if (!error) {
-    after(async () => {
-      const name = firstName(await displayName(userId));
-      const { pact, state } = bundle;
-      const unit = pact.cadence === "daily" ? "day" : "week";
-      const day = state.late ? makeUpLabel(pact.cadence, state.late) : "yesterday";
-      const canFreeze = !!state.repair;
-      await sendPush(
-        bundle.members.map((m) => m.user_id).filter((u) => u !== userId),
-        {
-          title: `${pact.emoji} ${name} missed ${day}`,
-          body: canFreeze
-            ? `${pact.title}. A freeze today keeps the ${state.repair!.previous}-${unit} streak.`
-            : `${pact.title}. The chain starts again today.`,
-          url: `/p/${pactId}`,
-          tag: `pact-${pactId}`,
-        },
-      );
-    });
-  }
   refresh();
-  return { ok: true, data: { frozen: false } };
+  return { ok: true };
 }
 
 /** "Having a craving?": one push to partners asking for backup, once a day. The habit isn't named. */

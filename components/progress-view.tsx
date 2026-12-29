@@ -1,13 +1,13 @@
 "use client";
 
 import { useMemo, useState, type CSSProperties } from "react";
-import { DaySheet, rowForDay } from "@/app/p/[id]/activity";
+import { DaySheet } from "@/app/p/[id]/activity";
 import { canChangeDay } from "@/lib/activity";
 import type { Checkin, Me, PactBundle } from "@/lib/data";
 import { diffDays, formatDay, type Day } from "@/lib/dates";
+import { dayKind, goodDaysText, type DayKind } from "@/lib/good-days";
 import { FEELS, formatDuration, formatShort, formatValue, pactDays, progressStats, type Tracking } from "@/lib/measure";
-import { answerOn, firstName } from "@/lib/view";
-import { isRestDay } from "@/lib/streak";
+import { firstName } from "@/lib/view";
 import { Avatar } from "./avatar";
 
 /** Distinct, high-contrast line colors for comparing people (avatar colors can collide). */
@@ -25,10 +25,12 @@ export function ProgressView({ b, me }: { b: PactBundle; me: Me }) {
   // your own days open the same form as Change a day
   const [pick, setPick] = useState<Day | null>(null);
   const member = b.members.find((m) => m.user_id === me.id);
-  const canPick = (d: Day) => d !== b.today && !isRestDay(pact, d) && (d === b.yesterday || canChangeDay(pact, member, d, b.today));
-  const onPick = who === me.id && member ? { can: canPick, pick: setPick } : undefined;
+  const canPick = (d: Day) => canChangeDay(pact, member, d, b.today);
+  // someone who joined partway through can have no day to change yet: then there's nothing to tap, or to say about it
+  const anyPick = pactDays(pact.start_date, pact.duration_days, b.today).some(canPick);
+  const onPick = who === me.id && member && anyPick ? { can: canPick, pick: setPick } : undefined;
 
-  if (b.state.phase === "upcoming") {
+  if (b.goodDays.phase === "upcoming") {
     return <Empty text="Progress shows up here once the pact starts and people check in." />;
   }
 
@@ -52,9 +54,9 @@ export function ProgressView({ b, me }: { b: PactBundle; me: Me }) {
 
       {tracked && who === "all" && <Compare b={b} people={people} me={me.id} />}
       {tracked && who !== "all" && <Personal b={b} t={t} checkins={mine(who)} color="var(--pact-deep)" />}
-      {who !== "all" && (pact.kind === "break" ? <DaysCalendar b={b} who={who} onPick={onPick} /> : <FeelCalendar b={b} checkins={mine(who)} onPick={onPick} />)}
+      {who !== "all" && (pact.kind === "break" ? <DaysCalendar b={b} who={who} onPick={onPick} /> : <FeelCalendar b={b} who={who} checkins={mine(who)} onPick={onPick} />)}
       {who !== "all" && <Notes b={b} t={t} checkins={mine(who)} />}
-      {pick && <DaySheet key={pick} b={b} me={me.id} row={rowForDay(b, me.id, pick)} onClose={() => setPick(null)} />}
+      {pick && <DaySheet key={pick} b={b} me={me.id} day={pick} onClose={() => setPick(null)} />}
     </div>
   );
 }
@@ -288,9 +290,17 @@ function DayCell({ d, label, style, onPick }: { d: Day; label: string; style: CS
   );
 }
 
-const TAP_HINT = "Tap one of your days to fill it in or change it.";
+/** how many good days this person has, and that your own can be tapped */
+function CalendarLine({ b, who, hint }: { b: PactBundle; who: string; hint: boolean }) {
+  return (
+    <p className="mt-1 text-[13px] text-ink-3">
+      <b className="text-ink-2">{goodDaysText(b.goodDays.people[who]?.good ?? 0)}</b>
+      {hint && ". Tap one of your days to fill it in or change it."}
+    </p>
+  );
+}
 
-function FeelCalendar({ b, checkins, onPick }: { b: PactBundle; checkins: Checkin[]; onPick: OnPick }) {
+function FeelCalendar({ b, who, checkins, onPick }: { b: PactBundle; who: string; checkins: Checkin[]; onPick: OnPick }) {
   const days = pactDays(b.pact.start_date, b.pact.duration_days, b.today);
   const byDay = new Map(checkins.map((c) => [c.day, c]));
   const rated = checkins.filter((c) => c.feel !== null);
@@ -307,7 +317,7 @@ function FeelCalendar({ b, checkins, onPick }: { b: PactBundle; checkins: Checki
           </span>
         )}
       </div>
-      {onPick && <p className="mt-1 text-[13px] text-ink-3">{TAP_HINT}</p>}
+      <CalendarLine b={b} who={who} hint={!!onPick} />
       {days.length === 0 ? null : (
         <div className="mt-3 grid grid-cols-7 gap-1.5" role={onPick ? undefined : "img"} aria-label={onPick ? undefined : `${rated.length} rated check-ins over ${days.length} days`}>
           {days.map((d) => {
@@ -345,39 +355,34 @@ function FeelCalendar({ b, checkins, onPick }: { b: PactBundle; checkins: Checki
   );
 }
 
-/** Break pacts: each day kept, given in, off, or not answered. Nothing to rate, so no feel colours. */
+const EMPTY_DAY: CSSProperties = { boxShadow: "inset 0 0 0 1.5px var(--color-line)", color: "var(--color-ink-3)" };
+const DAY_STYLE: Partial<Record<DayKind, CSSProperties>> = {
+  good: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
+  bad: { backgroundColor: "#ffe2db", color: "#c4381b" },
+  off: { ...EMPTY_DAY, backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1.4px)", backgroundSize: "6px 6px" },
+};
+
+/** Break pacts: each day good, given in, off, or not answered. Nothing to rate, so no feel colours. */
 function DaysCalendar({ b, who, onPick }: { b: PactBundle; who: string; onPick: OnPick }) {
   const days = pactDays(b.pact.start_date, b.pact.duration_days, b.today);
-  const kinds = days.map((d) => (isRestDay(b.pact, d) ? "off" : answerOn(b, who, d) ?? "none"));
-  const kept = kinds.filter((k) => k === "yes").length;
-  const gave = kinds.filter((k) => k === "no").length;
-  const style: Record<string, React.CSSProperties> = {
-    yes: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
-    no: { backgroundColor: "#ffe2db", color: "#c4381b" },
-    off: { boxShadow: "inset 0 0 0 1.5px var(--color-line)", backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1.4px)", backgroundSize: "6px 6px", color: "var(--color-ink-3)" },
-    none: { boxShadow: "inset 0 0 0 1.5px var(--color-line)", color: "var(--color-ink-3)" },
-  };
-  const label: Record<string, string> = { yes: "Kept", no: "Gave in", off: "Day off", none: "No answer" };
+  const label: Partial<Record<DayKind, string>> = { good: "Good day", bad: b.pact.measure === "count" ? "Over the limit" : "Gave in", off: "Day off", empty: "No answer", today: "No answer yet", out: "Not in it" };
+  const legend = (["good", "bad", "off", "empty"] as const).filter((k) => k !== "off" || !!b.pact.rest_days);
   return (
     <section className="rounded-[24px] bg-paper p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[17px] font-extrabold">Day by day</h3>
-        <span className="text-[13px] font-semibold text-ink-3">
-          {kept} kept{gave ? `, ${gave} gave in` : ""}
-        </span>
-      </div>
-      {onPick && <p className="mt-1 text-[13px] text-ink-3">{TAP_HINT}</p>}
+      <h3 className="text-[17px] font-extrabold">Day by day</h3>
+      <CalendarLine b={b} who={who} hint={!!onPick} />
       {days.length > 0 && (
-        <div className="mt-3 grid grid-cols-7 gap-1.5" role={onPick ? undefined : "img"} aria-label={onPick ? undefined : `${kept} days kept and ${gave} given in, over ${days.length} days`}>
-          {days.map((d, i) => (
-            <DayCell key={d} d={d} label={label[kinds[i]]} style={style[kinds[i]]} onPick={onPick} />
-          ))}
+        <div className="mt-3 grid grid-cols-7 gap-1.5" role={onPick ? undefined : "img"} aria-label={onPick ? undefined : `${goodDaysText(b.goodDays.people[who]?.good ?? 0)} over ${days.length} days`}>
+          {days.map((d) => {
+            const kind = dayKind(b.goodDays, who, d);
+            return <DayCell key={d} d={d} label={label[kind] ?? ""} style={DAY_STYLE[kind] ?? EMPTY_DAY} onPick={onPick} />;
+          })}
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-bold text-ink-3">
-        {(["yes", "no", "off", "none"] as const).map((k) => (
+        {legend.map((k) => (
           <span key={k} className="flex items-center gap-1.5">
-            <i className="inline-block h-3 w-3 rounded-[4px]" style={style[k]} />
+            <i className="inline-block h-3 w-3 rounded-[4px]" style={DAY_STYLE[k] ?? EMPTY_DAY} />
             {label[k]}
           </span>
         ))}

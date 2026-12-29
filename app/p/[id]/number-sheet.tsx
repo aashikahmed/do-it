@@ -36,7 +36,7 @@ function Form({ b, levels, onDone }: { b: PactBundle; levels: NumberLevel[]; onD
 
   return (
     <div className="pb-2">
-      <p className="mb-4 text-[16px] leading-snug text-ink-2">The days are shared, the number is yours. You can change it until your first check-in.</p>
+      <p className="mb-4 text-[16px] leading-snug text-ink-2">This number is just for you, and everyone picks their own. You can change it until your first check-in.</p>
       <NumberPicker t={pact} levels={levels} value={value} onChange={setValue} />
       <button disabled={busy || value === pact.target} onClick={save} className="mt-4 h-14 w-full rounded-2xl bg-ink text-[17px] font-extrabold text-white disabled:opacity-40">
         {busy ? "Saving…" : "Save"}

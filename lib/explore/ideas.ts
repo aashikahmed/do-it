@@ -4191,7 +4191,7 @@ export const IDEAS: Idea[] = [
       starting: {
         rules: { mode: "days", days: 28, allowance: 3 },
         pickIf: "You buy something unplanned most days",
-        why: "Four clean days a week, so a slip on a hard day doesn't end it.",
+        why: "Four good days a week, so a slip on a hard day doesn't end it.",
       },
       regular: {
         rules: { mode: "days", days: 28, allowance: 1 },
@@ -4408,7 +4408,7 @@ export const IDEAS: Idea[] = [
       regular: {
         rules: { mode: "days", days: 28, allowance: 2 },
         pickIf: "You bite most days but catch it quickly",
-        why: "Five clean days a week, with room for a stressful one.",
+        why: "Five good days a week, with room for a stressful one.",
       },
       further: {
         rules: { mode: "none", days: 30 },
@@ -4489,7 +4489,7 @@ export const IDEAS: Idea[] = [
       starting: {
         rules: { mode: "days", days: 28, allowance: 3 },
         pickIf: "It comes up on most days with colleagues or family",
-        why: "Four clean days a week leaves room for a day you slip.",
+        why: "Four good days a week leaves room for a day you slip.",
       },
       regular: {
         rules: { mode: "days", days: 28, allowance: 1 },
@@ -4610,7 +4610,7 @@ export const IDEAS: Idea[] = [
     needs: ["a shelf or hook by the door"],
     cost: "free",
     goodWith: ["solo", "partner", "group", "family", "remote"],
-    together: "Nobody has to prove it; the honesty is the joke, and the streak is the trophy.",
+    together: "Nobody has to prove it; the honesty is the joke, and the good days are the trophy.",
     firstStep: "Put a small basket outside the bathroom door and drop your phone in it.",
     cravingPlan: "When I sit down, I'll leave the phone on the shelf outside the door.",
     levels: {

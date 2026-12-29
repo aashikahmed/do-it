@@ -1,7 +1,7 @@
 // Editing a pact after it's made. Pure: the edit sheet, the "what changed" card and the push all read it.
 //
 // The name, icon and colour can always change. The rules (everything that decides what counts) can only change until
-// anyone logs anything: nobody counts until their first check-in, so up to then there's no history to rewrite.
+// anyone logs anything: up to then there's no history to rewrite.
 // Mirrors update_pact() in SQL, which is what enforces it.
 
 import { addDays, diffDays, formatDay, type Day } from "./dates";
@@ -145,7 +145,7 @@ export interface EditLock {
   /** who logged first, and when (first name; "You" is worded by the caller) */
   by: string;
   name: string;
-  /** they said how a day went rather than checking in: a miss, or "I gave in" */
+  /** they said how a day went rather than checking in: "I didn't do it", or "I gave in" */
   miss: boolean;
   /** the only thing logged is the viewer's own check-in from today: undoing it unlocks everything */
   undo: Day | null;
@@ -173,7 +173,7 @@ export function editLock(b: Logged, me: string): EditLock | null {
 /** "Priya checked in, so these stay as they are." Never says who gave in. */
 export function lockText(lock: EditLock, kind: Pact["kind"], me: string) {
   const who = lock.by === me ? "You" : lock.name;
-  const did = kind === "break" ? "answered" : lock.miss ? "called a day a miss" : "checked in";
+  const did = kind === "break" ? "answered" : lock.miss ? "logged a day" : "checked in";
   return `${who} ${did}, so these stay as they are.`;
 }
 
@@ -209,11 +209,11 @@ function length(r: PactRules) {
   return `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
 }
 
-/** what's tracked: "at least 20 push-ups", "time, longer is better", "streak only" */
+/** what's tracked: "at least 20 push-ups", "time, longer is better", "just check-ins" */
 export function trackText(r: Pick<PactRules, "measure" | "direction" | "unit" | "target">) {
   const t = targetText(r);
   if (t) return t[0].toLowerCase() + t.slice(1);
-  if (r.measure === "none") return "streak only";
+  if (r.measure === "none") return "just check-ins";
   if (r.measure === "time") return `time, ${r.direction === "down" ? "faster" : "longer"} is better`;
   if (r.measure === "weight") return `${r.unit ?? "weight"}, ${r.direction === "down" ? "lighter" : "heavier"} is better`;
   return r.unit ?? "a number";
@@ -270,10 +270,10 @@ export function changesBody(was: PactRules, now: PactRules, today: Day) {
  * What changed since this person joined, for the card on the pact. Compared with the rules they joined under, so two
  * edits read as one and a change that was put back says nothing. Gone once they've logged something themselves.
  */
-export function changedSince(b: Pick<PactBundle, "pact" | "members" | "checkins" | "misses" | "today" | "state">, me: string): { changes: string[] } | null {
+export function changedSince(b: Pick<PactBundle, "pact" | "members" | "checkins" | "misses" | "today" | "goodDays">, me: string): { changes: string[] } | null {
   const { pact } = b;
   const mine = b.members.find((m) => m.user_id === me);
-  if (!mine || pact.created_by === me || b.state.phase === "ended") return null;
+  if (!mine || pact.created_by === me || b.goodDays.phase === "ended") return null;
   if (b.checkins.some((c) => c.user_id === me) || b.misses.some((m) => m.user_id === me)) return null;
   const joined = Date.parse(mine.joined_at);
   const first = (pact.edits ?? []).find((e) => Date.parse(e.at) > joined);

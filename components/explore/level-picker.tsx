@@ -4,17 +4,14 @@ import { ValueInput } from "@/components/measure-input";
 import { LimitInput, Segmented, StepRow } from "@/components/pact-fields";
 import type { RuleDraft } from "@/lib/edit";
 import { LEVELS, LEVEL_NAMES, type Idea, type Level } from "@/lib/explore/types";
-import { amountText, isWeekly, levelDraft } from "@/lib/explore/words";
+import { amountText, levelDraft } from "@/lib/explore/words";
 import { unitFor } from "@/lib/measure";
-import { freezesFor } from "@/lib/streak";
 
 /**
  * Where to start, and how much. A level only fills in the number: from there it can go anywhere, with the same input the
  * number is logged with later. Build pacts can have no number at all (any amount counts); a limit can't go below 1.
  */
 export function LevelPicker({ idea, level, draft: d, onLevel, set }: { idea: Idea; level: Level; draft: RuleDraft; onLevel: (l: Level) => void; set: (p: Partial<RuleDraft>) => void }) {
-  const weekly = isWeekly(idea, d);
-  const freezes = freezesFor(weekly ? "weekly" : "daily", d.durationDays);
   const counted = idea.kind === "build" && d.measure !== "none";
   return (
     <section>
@@ -28,8 +25,7 @@ export function LevelPicker({ idea, level, draft: d, onLevel, set }: { idea: Ide
         </div>
       </div>
       <p className="mt-3 text-[14px] leading-snug text-ink-2">
-        {counted ? "The days are shared, the number is yours. Friends pick their own when they join." : "Everyone in the pact shares it, so set it for whoever finds it hardest."}{" "}
-        {freezes === 1 ? "1 freeze" : `${freezes} freezes`} each.
+        {counted ? "This number is just for you. Friends pick their own when they join." : "Everyone in the pact shares it, so set it for whoever finds it hardest."}
       </p>
     </section>
   );

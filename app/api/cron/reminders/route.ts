@@ -1,28 +1,28 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, diffDays, todayIn } from "@/lib/dates";
-import { computePactState } from "@/lib/streak";
-import { keptCount } from "@/lib/rounds";
+import { dayKind, goodDaysState } from "@/lib/good-days";
 import { sendPush } from "@/lib/push";
+import { askText, breakNews, eveningText, finishedText, grouped, headsUpText, remindersFor, yesterdayText, type Message } from "@/lib/push-rules";
 import { sendDueAnnouncements } from "@/lib/announce-send";
 import { fetchAll, type Pact } from "@/lib/data";
-import { capitalize, firstName, listNames, makeUpLabel } from "@/lib/view";
-import { byDeadline, eveningDue, isDaytime, morningDue, pactDeadline, tzFor, zonedTime } from "@/lib/reminders";
-import type { PactState } from "@/lib/streak";
-import { weekEvening, weekHeadsUp, weekOutlook, type WeekOutlook } from "@/lib/week";
+import { firstName } from "@/lib/view";
+import { byDeadline, eveningDue, morningDue, pactDeadline, tzFor, zonedTime } from "@/lib/reminders";
 
 /**
  * Called hourly (see README). The pact's timezone sets the calendar (days, deadlines, who owes what), but each
  * person is reminded on their own clock (`profiles.timezone`, or the pact's when unknown). So every run looks at
  * every pact in its window and decides per member. The timing rules live in lib/reminders.ts.
- * - Evening: "chain at risk", covering today and, if still owed, yesterday. One push, at 8pm their time, or earlier
+ * Who hears about what, and the words, live in lib/push-rules.ts.
+ * - Evening: today isn't logged yet, and yesterday if that's still open too. One push, at 8pm their time, or earlier
  *   when the pact's midnight comes before their evening, and never in their quiet hours (10pm to 8am).
- * - Morning: "Tuesday is still open" to anyone who can still make up yesterday, once yesterday has closed, between
+ * - Morning: "Tuesday is still open" to anyone who can still log yesterday, once yesterday has closed, between
  *   9am and 9pm their time.
  * - Weekly build pacts, morning: a heads-up once a week, the first day every day left is needed ("2 to go, 2 days
- *   left"), and on the week's last day to anyone who's logged nothing all week (one check-in keeps them in). The
- *   evening push on those days says the same, and never goes out for a week that can't be kept anymore.
+ *   left"), and on the week's last day to anyone who's logged nothing all week. The evening push goes out on those
+ *   days too, and on no others: not for a week that's already met, or one that can't be met anymore.
  * Each member gets at most one of each per pact per pact day. Deadlines are worded on their clock ("before 4pm your time").
+ * Someone who has gone quiet while someone else carries on gets none of these.
  *
  * Break pacts are different: evenings are when a habit is hardest to resist, so they never get an evening push,
  * and no push ever names the habit. One morning push per person: "How did yesterday go?" if you haven't answered,
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient();
   const now = new Date();
   // every push this run, by kind, for the admin Health page (cron_runs)
-  const tally: Record<PushKind, number> = { evening: 0, makeup: 0, week: 0, finished: 0, break_morning: 0, paused: 0, announce: 0 };
+  const tally: Record<PushKind, number> = { evening: 0, makeup: 0, week: 0, finished: 0, break_morning: 0, announce: 0 };
   let failed = 0;
   const pushAs =
     (kind: PushKind): typeof sendPush =>
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ checked, sent });
 }
 
-type PushKind = "evening" | "makeup" | "week" | "finished" | "break_morning" | "paused" | "announce";
+type PushKind = "evening" | "makeup" | "week" | "finished" | "break_morning" | "announce";
 
 /** One reminder pass. Returns how many pacts it looked at; pushes are counted through `pushAs`. */
 async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pushAs: (kind: PushKind) => typeof sendPush): Promise<number> {
@@ -107,7 +107,7 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
   if (error) throw new Error(error.message);
 
   const all = (pacts ?? []) as Pact[];
-  // day one through the day after the last (a make-up for the last day). Who's due is decided per person below.
+  // day one through the day after the last (the last day can still be logged). Who's due is decided per person below.
   const due = all.filter((p) => {
     const today = todayIn(p.timezone, now);
     const end = addDays(p.start_date, p.duration_days - 1);
@@ -121,333 +121,106 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
   if (!due.length && !finished.length) return 0;
 
   const ids = [...new Set([...due, ...finished].map((p) => p.id))];
-  const [{ data: members }, { data: checkins }, { data: freezes }, { data: misses }] = await Promise.all([
+  const [members, checkins, misses] = await Promise.all([
+    // people who left too: their good days stay in the total
     fetchAll<M>(() =>
       admin.from("pact_members").select("pact_id,user_id,joined_on,left_on,profile:profiles(display_name,timezone)").in("pact_id", ids).order("pact_id").order("user_id"),
     ),
     fetchAll<C>(() => admin.from("checkins").select("pact_id,user_id,day,value").in("pact_id", ids).order("id")),
-    fetchAll<{ pact_id: string; period_start: string; paid_by: string | null; covers: string | null }>(() =>
-      admin.from("freezes").select("pact_id,period_start,paid_by,covers").in("pact_id", ids).order("pact_id").order("period_start").order("id"),
-    ),
-    // break pacts count this week's "I gave in"s, so look back further than yesterday
-    fetchAll<C>(() => admin.from("misses").select("pact_id,user_id,day").in("pact_id", ids).gte("day", addDays(utcToday, -9)).order("pact_id").order("user_id")),
+    // all of them: they decide everyone's total on break pacts, and who's done with yesterday on build ones
+    fetchAll<C>(() => admin.from("misses").select("pact_id,user_id,day").in("pact_id", ids).order("pact_id").order("user_id").order("day")),
   ]);
+  // half the check-ins would read as people who haven't logged: send nothing, the next run catches up
+  for (const res of [members, checkins, misses]) if (res.error) throw new Error(res.error.message);
+
   const load = (pact: Pact) => {
-    const ms = (members ?? []).filter((m) => m.pact_id === pact.id);
-    const cs = (checkins ?? []).filter((c) => c.pact_id === pact.id);
-    const state = computePactState(
-      pact,
+    const today = todayIn(pact.timezone, now);
+    const mine = <T extends { pact_id: string }>(rows: T[]) => rows.filter((x) => x.pact_id === pact.id);
+    const ms = mine(members.data);
+    const x = { pact, members: ms, checkins: mine(checkins.data), misses: mine(misses.data), today };
+    const g = goodDaysState(x);
+    const profile = (u: string) => ms.find((m) => m.user_id === u)?.profile as Profile;
+    return {
       ms,
-      cs,
-      (freezes ?? []).filter((f) => f.pact_id === pact.id),
-      todayIn(pact.timezone, now),
-      (misses ?? []).filter((x) => x.pact_id === pact.id),
-    );
-    const xs = (misses ?? []).filter((x) => x.pact_id === pact.id);
-    // each person's own clock, or the pact's when we don't know it
-    const tzOf = (u: string) => tzFor((ms.find((m) => m.user_id === u)?.profile as Profile)?.timezone, pact.timezone);
-    return { ms, cs, xs, state, tzOf };
+      x,
+      g,
+      r: remindersFor(x, g),
+      // each person's own clock, or the pact's when we don't know it
+      tzOf: (u: string) => tzFor(profile(u)?.timezone, pact.timezone),
+      nameOf: (u: string) => firstName((profile(u)?.display_name ?? "").trim() || "Your partner"),
+    };
+  };
+  /** Claim a push before sending it, so overlapping runs never double-send. Returns who hasn't had it yet. */
+  const claim = async (pact: Pact, kind: string, rows: { user_id: string; day: string }[]) => {
+    if (!rows.length) return [];
+    const { data } = await admin
+      .from("checkin_notify_log")
+      .upsert(rows.map((x) => ({ pact_id: pact.id, kind, ...x })), { onConflict: "pact_id,user_id,day,kind", ignoreDuplicates: true })
+      .select("user_id");
+    return (data ?? []).map((x) => x.user_id as string);
   };
 
-  for (const pact of [...due, ...finished]) {
-    const { ms, state, tzOf } = load(pact);
-    await saveAutoFreezes(admin, pact, state);
-    if (due.includes(pact)) await announcePauses(admin, pushAs("paused"), pact, ms, state, todayIn(pact.timezone, now), tzOf, now);
-  }
-
   for (const pact of due) {
-    const today = todayIn(pact.timezone, now);
-    const { ms, cs, xs, state, tzOf } = load(pact);
-    const unit = pact.cadence === "daily" ? "day" : "week";
-    const url = `/p/${pact.id}`;
-    const tag = `remind-${pact.id}`;
-    // yesterday closed at the start of today; today, and a make-up for yesterday, close at the next pact midnight
+    const { ms, x, g, r, tzOf, nameOf } = load(pact);
+    const { today } = g;
+    const yesterday = addDays(today, -1);
+    // yesterday closed at the start of today; today, and logging yesterday late, close at the next pact midnight
     const closedAt = zonedTime(today, 0, pact.timezone);
     const deadline = pactDeadline(pact.timezone, today);
+    const isMorning = (u: string) => morningDue(now, closedAt, tzOf(u), deadline);
+    const send = (kind: PushKind, messages: Message[]) =>
+      Promise.all(messages.map(({ to, title, body }) => pushAs(kind)(to, { title, body, url: `/p/${pact.id}`, tag: `remind-${pact.id}` })));
 
     if (pact.kind === "break") {
-      const mornings = ms.filter((m) => !m.left_on && morningDue(now, closedAt, tzOf(m.user_id), deadline)).map((m) => m.user_id);
-      if (mornings.length) await breakMorning(admin, pushAs("break_morning"), pact, ms, cs, xs, state, today, new Set(mornings), tzOf, deadline, now);
+      // one push of the day: the question, or how yesterday went. Only to the people whose morning it is; the rest
+      // get theirs on a later run.
+      const news = breakNews(pact, x, g, r, nameOf);
+      const targets = await claim(pact, "morning", [...new Set([...r.yesterday, ...(news?.to ?? [])])].filter(isMorning).map((u) => ({ user_id: u, day: today })));
+      const ask = targets.filter((u) => r.yesterday.has(u));
+      await send("break_morning", byDeadline(ask, tzOf, deadline, now).flatMap(([until, group]) => grouped(group, (u) => askText(pact, g, u, until))));
+      if (news) await send("break_morning", [{ ...news, to: targets.filter((u) => news.to.includes(u)) }]);
       continue;
     }
-    const late = state.late;
-    // still in the pact and still able to make up yesterday
-    const owesLate = new Set((late?.owing ?? []).filter((u) => ms.some((m) => m.user_id === u && !m.left_on)));
-    const label = late ? makeUpLabel(pact.cadence, late) : "";
 
-    const cur = state.current;
-    // weekly: where each person stands this week (null for daily pacts and anyone who doesn't count this week)
-    const week = new Map<string, WeekOutlook>();
-    for (const m of ms) {
-      const o = !m.left_on ? weekOutlook({ pact, state, checkins: cs, today }, m.user_id) : null;
-      if (o) week.set(m.user_id, o);
-    }
-    // weekly: every day left is needed and today isn't logged, or nothing all week and today's the last chance
-    const weekDue = (o: WeekOutlook | undefined) => !!o && !o.doneToday && (o.pace === "tight" || (o.ifShort === "quiet" && o.lastDay));
-    const atRisk = new Set(
-      cur
-        ? ms
-            .filter((m) => {
-              if (!cur.required.includes(m.user_id)) return false;
-              if (pact.cadence === "daily") return !cs.some((c) => c.user_id === m.user_id && c.day === today);
-              return weekDue(week.get(m.user_id));
-            })
-            .map((m) => m.user_id)
-        : [],
-    );
-    // evening: today's link and yesterday's, in one push, at each person's own evening time
-    const evening = [...new Set([...atRisk, ...owesLate])].filter((u) => eveningDue(now, pact.timezone, today, tzOf(u)));
+    // evening: today and yesterday, in one push, at each person's own evening time
+    const evening = [...r.today.keys()].filter((u) => eveningDue(now, pact.timezone, today, tzOf(u)));
     // morning: only about yesterday. When the evening push is due on the same run, it covers yesterday instead.
-    const morning = late ? [...owesLate].filter((u) => !evening.includes(u) && morningDue(now, closedAt, tzOf(u), deadline)) : [];
+    const morning = [...r.yesterday].filter((u) => !evening.includes(u) && isMorning(u));
+    const open = await claim(pact, "makeup", morning.map((u) => ({ user_id: u, day: yesterday })));
+    await send("makeup", byDeadline(open, tzOf, deadline, now).map(([until, to]) => ({ to, ...yesterdayText(pact, g, until) })));
 
-    if (late && morning.length) {
-      const { data: claimed } = await admin
-        .from("checkin_notify_log")
-        .upsert(morning.map((u) => ({ pact_id: pact.id, user_id: u, day: late.end, kind: "makeup" })), {
-          onConflict: "pact_id,user_id,day,kind",
-          ignoreDuplicates: true,
-        })
-        .select("user_id");
-      const targets = (claimed ?? []).map((r) => r.user_id as string);
-      const keep = state.streak > 0 ? `to keep your ${state.streak}-${unit} chain` : "to keep the chain going";
-      for (const [until, group] of byDeadline(targets, tzOf, deadline, now)) {
-        // "today" only when the window closes before their own midnight
-        const when = until.includes("tomorrow") ? "" : " today";
-        const how = pact.cadence === "daily" ? `Make it up${when} ${keep}.` : `One more check-in, logged for yesterday, closes it. Do it${when} ${keep}.`;
-        await pushAs("makeup")(group, { title: `${pact.emoji} ${capitalize(label)} is still open`, body: `${how} You have until ${until}.`, url, tag });
-      }
-    }
     // weekly heads-up, in the morning: once a week when it turns tight, and on the last day for a silent week
-    if (pact.cadence === "weekly" && cur) {
-      const heads = [...week].filter(([u, o]) => weekDue(o) && !owesLate.has(u) && !evening.includes(u) && morningDue(now, closedAt, tzOf(u), deadline));
-      if (heads.length) {
-        const { data: claimed } = await admin
-          .from("checkin_notify_log")
-          .upsert(heads.map(([u, o]) => ({ pact_id: pact.id, user_id: u, day: cur.end, kind: o.pace === "tight" ? "week_tight" : "week_quiet" })), {
-            onConflict: "pact_id,user_id,day,kind",
-            ignoreDuplicates: true,
-          })
-          .select("user_id");
-        const got = new Set((claimed ?? []).map((r) => r.user_id as string));
-        for (const [u, o] of heads) {
-          if (!got.has(u)) continue;
-          await pushAs("week")([u], { ...weekHeadsUp(pact, o, today), url, tag });
-        }
+    if (g.week) {
+      for (const why of ["tight", "silent"] as const) {
+        const heads = [...r.today].filter(([u, w]) => w === why && !r.yesterday.has(u) && !evening.includes(u) && isMorning(u)).map(([u]) => u);
+        const targets = await claim(pact, why === "tight" ? "week_tight" : "week_quiet", heads.map((u) => ({ user_id: u, day: g.week!.end })));
+        await send("week", grouped(targets, (u) => headsUpText(pact, g, u, why)));
       }
     }
 
     if (!evening.length) continue;
-
-    // claim the reminder slot first so overlapping runs never double-send
     const { data: claimed } = await admin
       .from("reminder_log")
       .upsert(evening.map((u) => ({ pact_id: pact.id, user_id: u, day: today })), { onConflict: "pact_id,user_id,day", ignoreDuplicates: true })
       .select("user_id");
-    const targets = (claimed ?? []).map((r) => r.user_id as string);
-    if (!targets.length) continue;
+    const targets = (claimed ?? []).map((c) => c.user_id as string);
     // this push covers yesterday, so no "still open" push after it
-    const coversLate = targets.filter((u) => owesLate.has(u));
-    if (late && coversLate.length) {
-      await admin
-        .from("checkin_notify_log")
-        .upsert(coversLate.map((u) => ({ pact_id: pact.id, user_id: u, day: late.end, kind: "makeup" })), {
-          onConflict: "pact_id,user_id,day,kind",
-          ignoreDuplicates: true,
-        });
-    }
-
-    const streakBit = state.streak > 0 ? `${state.streak}-${unit} streak on the line.` : "Keep the chain going.";
-    const doneNames = ms
-      .filter((m) => !m.left_on && !atRisk.has(m.user_id) && cs.some((c) => c.user_id === m.user_id && c.day === today))
-      .map((m) => (((m.profile as Profile)?.display_name ?? "").split(" ")[0] || "Your partner"));
-    for (const [until, group] of byDeadline(targets, tzOf, deadline, now)) {
-      const sendEvening = pushAs("evening");
-      await Promise.all([
-        sendEvening(
-          group.filter((u) => owesLate.has(u) && atRisk.has(u)),
-          { title: `${pact.emoji} Two to do before ${until}`, body: `Make up ${label}, then today. ${streakBit}`, url, tag },
-        ),
-        sendEvening(
-          group.filter((u) => owesLate.has(u) && !atRisk.has(u)),
-          { title: `${pact.emoji} Last chance to make up ${label}`, body: `Make it up before ${until} to keep your freezes. ${streakBit}`, url, tag },
-        ),
-        // weekly: what this week still needs, in their words
-        ...group.filter((u) => !owesLate.has(u) && week.has(u)).map((u) => sendEvening([u], { ...weekEvening(pact, week.get(u)!, today, until), url, tag })),
-        sendEvening(
-          group.filter((u) => !owesLate.has(u) && !week.has(u)),
-          {
-            title: `${pact.emoji} ${pact.title} is waiting on you`,
-            body: doneNames.length ? `${doneNames.join(" and ")} already did it. ${streakBit}` : `${streakBit} Check in before ${until}.`,
-            url,
-            tag,
-          },
-        ),
-      ]);
-    }
+    await claim(pact, "makeup", targets.filter((u) => r.yesterday.has(u)).map((u) => ({ user_id: u, day: yesterday })));
+    const done = ms.filter((m) => g.people[m.user_id].here && dayKind(g, m.user_id, today) === "good").map((m) => nameOf(m.user_id));
+    await send("evening", byDeadline(targets, tzOf, deadline, now).flatMap(([until, group]) => grouped(group, (u) => eveningText(pact, g, u, r, until, done))));
   }
 
   for (const pact of finished) {
-    const { ms, state, tzOf } = load(pact);
-    const active = ms.filter((m) => !m.left_on);
-    if (!active.length) continue;
-    // the last day can still be made up today: wait, so the recap counts it
-    if (state.late) continue;
-    const end = addDays(pact.start_date, pact.duration_days - 1);
+    const { ms, g, r, tzOf } = load(pact);
+    // the last day can still be logged today: wait, so the recap counts it
+    if (r.yesterday.size) continue;
     // the morning after the last day, their time
-    const ready = active.filter((m) => morningDue(now, pactDeadline(pact.timezone, end), tzOf(m.user_id)));
-    if (!ready.length) continue;
-    const { data: claimed } = await admin
-      .from("checkin_notify_log")
-      .upsert(ready.map((m) => ({ pact_id: pact.id, user_id: m.user_id, day: end, kind: "finished" })), {
-        onConflict: "pact_id,user_id,day,kind",
-        ignoreDuplicates: true,
-      })
-      .select("user_id");
-    const targets = (claimed ?? []).map((r) => r.user_id as string);
-    if (!targets.length) continue;
-    const kept = keptCount(state);
-    const unit = pact.cadence === "daily" ? "days" : "weeks";
-    const who = active.length > 1 ? "Together you kept" : "You kept";
-    await pushAs("finished")(targets, {
-      title: pact.kind === "break" ? `${pact.emoji} ${state.periods.length} ${unit}, done` : `${pact.emoji} ${state.periods.length} ${unit} of ${pact.title}, done`,
-      body: `${who} ${kept} of ${state.periods.length}. Go again?`,
-      url: `/p/${pact.id}`,
-      tag: `pact-${pact.id}`,
-    });
+    const ready = ms.filter((m) => g.people[m.user_id].here && morningDue(now, pactDeadline(pact.timezone, g.endDate), tzOf(m.user_id)));
+    const targets = await claim(pact, "finished", ready.map((m) => ({ user_id: m.user_id, day: g.endDate })));
+    await Promise.all(
+      grouped(targets, (u) => finishedText(pact, g, u)).map(({ to, title, body }) => pushAs("finished")(to, { title, body, url: `/p/${pact.id}`, tag: `pact-${pact.id}` })),
+    );
   }
 
   return due.length + finished.length;
-}
-
-/**
- * A break pact's one push of the day, from 9am their time (`due`: the members whose morning it is). Asks anyone who
- * hasn't answered for yesterday; once a day has closed, tells everyone else how it went. Never names the habit:
- * lock screens are public, and the word is a cue.
- */
-async function breakMorning(
-  admin: ReturnType<typeof createAdminClient>,
-  push: typeof sendPush,
-  pact: Pact,
-  ms: M[],
-  cs: C[],
-  xs: C[],
-  state: PactState,
-  today: string,
-  due: Set<string>,
-  tzOf: (u: string) => string,
-  deadline: number,
-  now: Date,
-) {
-  const yesterday = addDays(today, -1);
-  const p = state.periods.find((x) => x.start <= yesterday && yesterday <= x.end);
-  if (!p || p.rest) return 0;
-  const active = ms.filter((m) => !m.left_on).map((m) => m.user_id);
-  const answered = (u: string) => cs.some((c) => c.user_id === u && c.day === yesterday) || xs.some((x) => x.user_id === u && x.day === yesterday);
-  const settled = p.status === "done" || p.status === "missed" || p.status === "frozen";
-  const ask = settled ? [] : active.filter((u) => p.required.includes(u) && !answered(u));
-
-  // news only once a link has closed (every day for daily pacts, the morning after the pact's week ends for weekly ones), and only in a group
-  let good: string[] = [];
-  let bad: { to: string[]; title: string; body: string } | null = null;
-  if (p.end === yesterday && active.length > 1 && !ask.length) {
-    if (p.status === "done") good = active;
-    else if (p.status === "missed") {
-      const slipped = p.owing.filter((u) => answered(u) || (p.slips[u] ?? 0) > 0);
-      const names = slipped.map((u) => firstName(nameOf(ms, u)));
-      const repair = state.repair;
-      // someone in the pact can pay for it (their own, or one given by a partner)
-      const canFreeze = !!repair;
-      const unit = pact.cadence === "daily" ? "day" : "week";
-      if (names.length) {
-        bad = {
-          to: active.filter((u) => !slipped.includes(u)),
-          title: canFreeze ? `${pact.emoji} A freeze can save the streak` : `${pact.emoji} A fresh start today`,
-          body: canFreeze
-            ? `${listNames(names)} had a tough ${pact.cadence === "daily" ? "day" : "week"}. A freeze keeps the ${repair!.previous}-${unit} streak.`
-            : `${listNames(names)} had a tough ${pact.cadence === "daily" ? "day" : "week"}. Back at it today, together.`,
-        };
-      }
-    }
-  }
-  // only the people whose morning it is; the rest get theirs on a later run
-  const everyone = [...new Set([...ask, ...good, ...(bad?.to ?? [])])].filter((u) => due.has(u));
-  if (!everyone.length) return 0;
-  const { data: claimed } = await admin
-    .from("checkin_notify_log")
-    .upsert(everyone.map((u) => ({ pact_id: pact.id, user_id: u, day: today, kind: "morning" })), { onConflict: "pact_id,user_id,day,kind", ignoreDuplicates: true })
-    .select("user_id");
-  const targets = new Set((claimed ?? []).map((r) => r.user_id as string));
-  if (!targets.size) return 0;
-  const url = `/p/${pact.id}`;
-  const tag = `remind-${pact.id}`;
-  const unit = pact.cadence === "daily" ? "day" : "week";
-  const streak = state.streak > 0 ? `Your ${state.streak}-${unit} streak is one tap from growing. ` : "";
-  const results = await Promise.all([
-    ...byDeadline(ask.filter((u) => targets.has(u)), tzOf, deadline, now).map(([until, group]) =>
-      push(group, { title: `${pact.emoji} How did yesterday go?`, body: `${streak}You have until ${until} to answer.`, url, tag }),
-    ),
-    push(good.filter((u) => targets.has(u)), {
-      title: `${pact.emoji} You all made it through`,
-      body: `${state.streak}-${unit} streak. Keep it going.`,
-      url,
-      tag,
-    }),
-    bad ? push(bad.to.filter((u) => targets.has(u)), { title: bad.title, body: bad.body, url, tag }) : Promise.resolve({ sent: 0, failed: 0 }),
-  ]);
-  return results.reduce((n, r) => n + r.sent, 0);
-}
-
-function nameOf(ms: M[], id: string) {
-  const m = ms.find((x) => x.user_id === id);
-  return ((m?.profile as Profile)?.display_name ?? "").trim() || "Your partner";
-}
-
-/**
- * The rules spend a missing person's own freeze once the make-up window closes (computePactState, autoFreezes).
- * Write them down so the freeze counts in SQL (freezes_left) match the app. Idempotent: one row per person per period.
- */
-async function saveAutoFreezes(admin: ReturnType<typeof createAdminClient>, pact: Pact, state: PactState) {
-  if (!state.autoFreezes.length) return;
-  const { error } = await admin.from("freezes").upsert(
-    state.autoFreezes.map((f) => ({ pact_id: pact.id, period_start: f.period, covers: f.covers, paid_by: f.covers, used_by: null })),
-    { onConflict: "pact_id,period_start,covers", ignoreDuplicates: true },
-  );
-  if (error) console.error("auto freezes failed", pact.id, error.message);
-}
-
-/**
- * Someone was just paused (3 quiet days, a quiet week, or a miss with no freezes left): one push to them and one to
- * the rest of the group, in the daytime on the paused person's clock. Break pacts never name the habit.
- */
-async function announcePauses(
-  admin: ReturnType<typeof createAdminClient>,
-  push: typeof sendPush,
-  pact: Pact,
-  ms: M[],
-  state: PactState,
-  today: string,
-  tzOf: (u: string) => string,
-  now: Date,
-) {
-  const fresh = Object.entries(state.paused).filter(([u, p]) => p.since >= addDays(today, -2) && isDaytime(now, tzOf(u)));
-  if (!fresh.length) return;
-  const { data: claimed } = await admin
-    .from("checkin_notify_log")
-    .upsert(fresh.map(([u, p]) => ({ pact_id: pact.id, user_id: u, day: p.since, kind: "paused" })), {
-      onConflict: "pact_id,user_id,day,kind",
-      ignoreDuplicates: true,
-    })
-    .select("user_id");
-  const url = `/p/${pact.id}`;
-  const tag = `pact-${pact.id}`;
-  const what = pact.kind === "break" ? "your pact" : pact.title;
-  for (const u of (claimed ?? []).map((r) => r.user_id as string)) {
-    const why = state.paused[u]?.why === "out" ? "out of freezes" : pact.cadence === "daily" ? "quiet for 3 days" : "quiet for a week";
-    const name = firstName(nameOf(ms, u));
-    const others = ms.filter((m) => !m.left_on && m.user_id !== u && !state.paused[m.user_id]).map((m) => m.user_id);
-    await Promise.all([
-      push([u], { title: `${pact.emoji} You're paused in ${what}`, body: `You were ${why}, so the chain is carrying on without you. Check in any day to jump back in.`, url, tag }),
-      push(others, { title: `${pact.emoji} ${name} is paused`, body: `${capitalize(why)}, so the chain keeps going without them. A nudge might bring them back.`, url, tag }),
-    ]);
-  }
 }
