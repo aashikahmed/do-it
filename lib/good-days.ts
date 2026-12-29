@@ -39,7 +39,7 @@ export interface PersonDays {
   days: DayKind[];
   /** still in the pact */
   here: boolean;
-  /** has checked in at least once; until then "Hasn't started yet" */
+  /** has checked in or answered at least once; until then "Hasn't started yet" */
   started: boolean;
   /** the first of 3 or more days in a row (7 on weekly pacts) that ended with nothing logged, right up to today; or null */
   quietSince: Day | null;
@@ -133,7 +133,8 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
       if (off[i]) return "off";
       return i === at ? "today" : "empty";
     });
-    const started = checkedIn.length > 0;
+    // on a break pact "I gave in" is an answer too: they're taking part
+    const started = checkedIn.length > 0 || days.includes("bad");
     people[m.user_id] = {
       good: days.filter((d) => d === "good").length,
       days,
@@ -191,7 +192,7 @@ export function dayKind(g: GoodDays, userId: string, day: Day): DayKind {
   return g.people[userId]?.days[diffDays(g.startDate, day)] ?? "out";
 }
 
-/** in the pact and checked in before. While nobody has, everyone: someone has to go first. */
+/** in the pact and has started. While nobody has, everyone: someone has to go first. */
 function taking(g: GoodDays, userId: string) {
   const me = g.people[userId];
   return !!me?.here && (me.started || !Object.values(g.people).some((p) => p.here && p.started));

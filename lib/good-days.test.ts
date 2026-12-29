@@ -195,6 +195,12 @@ describe("quiet", () => {
     expect(since(quit, 6, on(A, 1))).toBe(d(2));
   });
 
+  it("counts \"I gave in\" as having started, and ignores it on build pacts", () => {
+    const said: MissCore[] = [{ user_id: A, day: d(1) }];
+    expect(state(quit, d(2), [], said).people[A].started).toBe(true);
+    expect(state(daily, d(2), [], said).people[A].started).toBe(false);
+  });
+
   it("never someone who hasn't started", () => {
     expect(since(daily, 20, [])).toBeNull();
   });

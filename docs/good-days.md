@@ -41,7 +41,7 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 | Big number (streak, or periods kept once ended) on the pact page and home card | Your own good days, with "good days" under it. Beside it: progress ("Day 18 of 30", or the week and its end day), the week's pace on weekly pacts, and the total between you in a group |
 | Freezes left, freeze and repair cards, gifts, automatic freezes | Gone. The cron stops writing freeze rows |
 | Pauses, "You're paused", "out of freezes" | Gone. After 3 days in a row with nothing logged (7 on weekly pacts; days off don't count), the roster says "Quiet since Tuesday", with the nudge button. It has no other effect |
-| "Hasn't started yet" for people with no check-in | Stays |
+| "Hasn't started yet" for people who never logged anything | Stays |
 | Who counts from when (`countsFrom`, `chainCountsText`) | No longer shown. Everyone's days count from the day they joined |
 | Make-up card ("I'm doing it today to make up", "I missed it") on build pacts | Logging yesterday stays, as "I forgot to log it" only. Old `made_up` rows still count as the day they're for. "I missed it" goes from build pacts |
 | "I gave in" on break pacts | Stays, with take back. The sheet thanks them, says their days are still theirs and what the next good day makes. No "won't count" |
@@ -58,6 +58,16 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 | Freeze, pause and "streak broke" pushes | Gone |
 | Break morning push, nudges, "ask for help", finish push, joined, new round | Stay, reworded where they mention a streak or chain |
 | Create flow, Explore start sheet and levels, invite page, edit pact, settings help, alerts card, landing page, admin, `sw.js`, metadata | Remove every mention, explain good days where the old rules were explained. Landing headline: "Every good day counts." |
+
+Settled after the foundation was built:
+- Any answer counts as started, so someone whose only entry is "I gave in" doesn't read "Hasn't started yet".
+- Reminders go through `canRemind()`: nobody who has gone quiet is chased while someone else carries on.
+- "Back on it" also applies to yesterday's answer on break pacts, because pacts that ask the next morning never answer today.
+- Changing an earlier day on a build pact offers "I did it" and "I didn't do it". `set_day()` stores a "no" as a `misses` row, which good days ignore. Activity shows a row for it only when the day was changed from a check-in.
+- Break pacts say "4 of 5 this week", never "2 of 3 soda days left".
+- Tokens say "good days" instead of "clean days" from this pull request on. Their drawing waits for the next one.
+- "Good days in 30" uses `possible.total`, which leaves days off out.
+- The app icon and the Explore share image still draw links. Left alone until the owner decides.
 
 Two additions:
 - **Back on it**: when someone logs a good day today after at least one bad or empty day (break: yesterday was a "gave in"; build daily: yesterday empty; build weekly: nothing for 7 days), and it isn't their first, the usual celebration says "Back on it. That's 15 good days."
