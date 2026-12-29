@@ -41,7 +41,7 @@ export function PactCreated({
         </span>
         <h1 className="display mt-4 text-[60px] font-extrabold">{asked ? `You and ${asked} are in.` : "Now bring someone in."}</h1>
         <p className="mt-5 max-w-[32ch] text-[18px] leading-snug opacity-85">
-          {asked ? "You share one chain. Anyone else can join with the link." : "Send the link to your partner, or to the whole group. Once they join, you share one chain."}
+          {asked ? "You each count your own good days, and see each other's. Anyone else can join with the link." : "Send the link to your partner, or to the whole group. You each count your own good days, and see each other's."}
         </p>
       </motion.div>
       <div className="space-y-3">

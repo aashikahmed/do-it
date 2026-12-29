@@ -23,7 +23,7 @@ export const MEASURES: { value: Measure; label: string; hint: string }[] = [
   { value: "time", label: "Time", hint: "Minutes, a run, a hold" },
   { value: "distance", label: "Distance", hint: "km, miles or metres" },
   { value: "weight", label: "Weight", hint: "A lift or body weight" },
-  { value: "none", label: "Nothing", hint: "Just keep the streak" },
+  { value: "none", label: "Nothing", hint: "Just count good days" },
 ];
 
 const num = (n: number, digits = 2) => new Intl.NumberFormat("en", { maximumFractionDigits: digits }).format(n);

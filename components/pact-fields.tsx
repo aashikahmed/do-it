@@ -78,13 +78,13 @@ export function CadencePicker({ d, set }: { d: RuleDraft; set: SetRules }) {
           selected={d.cadence === "daily"}
           onClick={() => set({ cadence: "daily", durationDays: lengthFor("daily", d.durationDays) })}
           title="Every day"
-          body="The chain grows one link per day."
+          body="Each day you do it is a good day."
         />
         <Choice
           selected={d.cadence === "weekly"}
           onClick={() => set({ cadence: "weekly", durationDays: lengthFor("weekly", d.durationDays) })}
           title="Some days a week"
-          body="Pick a weekly target. One link per week."
+          body="Pick a weekly target. Days past it still count."
         />
       </div>
       {d.cadence === "weekly" && (
@@ -193,7 +193,7 @@ export function RestDaysPicker({ d, set }: { d: RuleDraft; set: SetRules }) {
     <div>
       <p className="text-[17px] font-bold">Days off</p>
       <p className="mt-0.5 text-[14px] leading-snug text-ink-2">
-        {d.restDays ? `Fine to have it ${restDaysText(d.restDays).replace("except ", "on ")}. Those days never break the streak.` : "Days the rule doesn't apply, like Fridays. They never break the streak."}
+        {d.restDays ? `Fine to have it ${restDaysText(d.restDays).replace("except ", "on ")}. We won't ask about those days.` : "Days the rule doesn't apply, like Fridays. We won't ask about them."}
       </p>
       <div className="mt-3 grid grid-cols-7 gap-1.5" role="group" aria-label="Days off">
         {WEEK.map((w) => {

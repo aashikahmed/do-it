@@ -5,7 +5,6 @@ import { addDays, deviceTimeZone, diffDays, todayIn } from "@/lib/dates";
 import type { RuleDraft } from "@/lib/edit";
 import type { Idea } from "@/lib/explore/types";
 import { isWeekly, sentence } from "@/lib/explore/words";
-import { freezesFor } from "@/lib/streak";
 import { restDaysText } from "@/lib/view";
 import { startOffsets } from "@/lib/week";
 
@@ -37,7 +36,6 @@ export function StartForm({
   const today = todayIn(deviceTimeZone());
   const options = startOffsets(today, weekly);
   const chosen = options.includes(offset) ? offset : 0;
-  const freezes = freezesFor(weekly ? "weekly" : "daily", draft.durationDays);
   return (
     <div data-color={idea.color} className="pb-2">
       <p className="text-[17px] leading-snug font-semibold text-ink-2">
@@ -65,7 +63,7 @@ export function StartForm({
           </Field>
         )}
         <p className="text-[14px] leading-snug text-ink-2">
-          Everyone gets {freezes} {freezes === 1 ? "freeze" : "freezes"} of their own.
+          Every good day is yours to keep.
           {idea.kind === "break" ? ` Each morning we'll ask how yesterday went${draft.askNextMorning ? "" : ", and you can answer from 6pm"}. Notifications never mention ${idea.subject}.` : ""}
         </p>
       </div>
