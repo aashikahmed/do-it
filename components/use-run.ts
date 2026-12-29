@@ -1,10 +1,12 @@
 "use client";
 
 import { useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+const never = () => () => {};
 
 export interface RunFrame {
   /** where each value is right now */
@@ -24,8 +26,10 @@ export interface RunFrame {
  * `once`: a sessionStorage key so only the first mount per session plays (home cards).
  * Reduced motion: no animation, everything starts where it ends.
  */
-export function useRun(targets: number[], o: { delay?: number; ms: (distance: number) => number; once?: string; onSettled?: () => void }) {
-  const reduce = useReducedMotion();
+export function useRun(targets: number[], o: { delay?: number; ms: (distance: number) => number; once?: string }) {
+  // the server can't know about reduced motion, so the first render in the browser has to match what it sent
+  const hydrated = useSyncExternalStore(never, () => true, () => false);
+  const reduce = useReducedMotion() && hydrated;
   const key = targets.join(",");
   const [frame, setFrame] = useState<RunFrame>(() => ({ values: targets.map(() => 0), pre: true, speed: 0, post: 0, running: true }));
   const shown = useRef<number[] | null>(null);
@@ -38,10 +42,7 @@ export function useRun(targets: number[], o: { delay?: number; ms: (distance: nu
   });
 
   useEffect(() => {
-    if (reduce) {
-      opts.current.onSettled?.();
-      return;
-    }
+    if (reduce) return;
     const to = key ? key.split(",").map(Number) : [];
     const first = shown.current === null;
     let instant = false;
@@ -69,13 +70,10 @@ export function useRun(targets: number[], o: { delay?: number; ms: (distance: nu
       shown.current = values;
       setFrame({ values, pre: tm < delay, speed, post, running: run < 1 || post < 1 });
       if (run < 1 || post < 1) raf = requestAnimationFrame(tick);
-      else {
-        if (once) {
-          try {
-            sessionStorage.setItem(once, "1");
-          } catch {}
-        }
-        opts.current.onSettled?.();
+      else if (once) {
+        try {
+          sessionStorage.setItem(once, "1");
+        } catch {}
       }
     };
     raf = requestAnimationFrame(tick);

@@ -116,11 +116,6 @@ Added 2026-11-26 · `idea`
 Open questions:
 - Which iOS version is the reporter on, and did they type anything before it happened?
 
-### Pact pages redraw with reduced motion on
-Added 2026-12-29 · `ready`
-
-With reduced motion on, loading a pact logs "Hydration failed" in the lanes and the token calendar, and React redraws the page. It ends up looking right. `components/use-run.ts` returns the start of the run on the server and the end state in the browser's first render; the first render has to match the server's. Older than good days.
-
 ### Remove the saved-copy cleanup
 Added 2026-11-26 · `idea`
 
@@ -144,6 +139,11 @@ Added 2026-11-25 · `idea`
 A one-line summary with Edit on "Now bring someone in", since the create flow never reads the choices back. Left out of Edit a pact: the owner wants Edit in the pact's menu only.
 
 ## Shipped or dropped
+
+### Pact pages redraw with reduced motion on
+Added 2026-12-29 · `shipped` with tiles and badges
+
+With reduced motion on, loading a pact logged "Hydration failed" and React redrew the page. `components/use-run.ts` now renders what the server sent first, then jumps to the end state.
 
 ### Earn back a freeze
 Added 2026-11-19 · `dropped` 2026-12-29: good days replaced freezes, so there's nothing to earn back
