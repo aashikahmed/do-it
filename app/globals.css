@@ -5,9 +5,9 @@
   ink      #10143A  navy ink for text (not black)
   mist     #EEF0F8  cool app background
   blue     #2B3CF0  brand ultramarine
-  sun      #FFC23D  a closed link / streak
-  ember    #FF5B3A  nudges, at-risk
-  ice      #8FD3FF  frozen links
+  sun      #FFC23D  a good day, done
+  ember    #FF5B3A  nudges
+  ice      #8FD3FF  a cool accent
 */
 
 @theme {
@@ -155,6 +155,19 @@ textarea:focus-visible {
   animation: link-breathe 1.8s ease-in-out infinite;
 }
 
+/* the landing page's days (components/landing-days.tsx) */
+@keyframes day-land {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+.day-land {
+  animation: day-land 0.45s var(--ease-spring) backwards;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 @keyframes shimmer {
   from {
     background-position: -200px 0;
@@ -177,6 +190,10 @@ textarea:focus-visible {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+  /* these start one after another: without this they'd still pop in one by one */
+  .day-land {
+    animation: none;
   }
 }
 

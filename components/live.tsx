@@ -35,7 +35,7 @@ export function Live({ pactIds, days = [], me }: { pactIds: string[]; days?: { t
     if (me) channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "pact_members", filter: `user_id=eq.${me}` }, soon);
     if (ids.length) {
       const filter = ids.length === 1 ? `pact_id=eq.${ids[0]}` : `pact_id=in.(${ids.join(",")})`;
-      for (const table of ["checkins", "freezes", "nudges", "pact_members", "misses", "hearts"]) {
+      for (const table of ["checkins", "nudges", "pact_members", "misses", "hearts"]) {
         channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, soon);
       }
       // the pact itself, when its creator edits it

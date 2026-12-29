@@ -1,12 +1,13 @@
 "use client";
 
 import { addDays, formatDay } from "@/lib/dates";
+import { goodDaysText } from "@/lib/good-days";
 import type { ReactNode } from "react";
 import type { TokensModel } from "@/lib/tokens";
 import { useRun } from "./use-run";
 
 /**
- * Calendar and tokens (break pacts): your clean days on a calendar, with a token on the day you reached each milestone.
+ * Calendar and tokens (break pacts): your good days on a calendar, with a token on the day you reached each milestone.
  * Every time the pact opens, the calendar fills in day by day, the tokens pop out, then the days still to go fade in.
  */
 
@@ -120,7 +121,7 @@ export function TokenCalendar({ model: t, onSettled }: { model: TokensModel; onS
       cells.push(<rect key={i} x={r1(cx - full / 2)} y={r1(cy - full / 2)} width={r1(full)} height={r1(full)} rx={r1(full * 0.26)} fill="none" stroke="#fff" strokeOpacity={0.16} />);
     }
   }
-  const label = `${t.clean} clean days. ${t.tokens.filter((x) => x.earnedOn !== null).length} of ${t.tokens.length} tokens.${t.next ? ` ${t.next.need} to the ${t.next.m}-day token.` : ""}`;
+  const label = `${goodDaysText(t.clean)}. ${t.tokens.filter((x) => x.earnedOn !== null).length} of ${t.tokens.length} tokens.${t.next ? ` ${t.next.need} to the ${t.next.m}-day token.` : ""}`;
 
   return (
     <div className="rounded-[24px] bg-ink p-3.5 text-white">
@@ -191,7 +192,7 @@ export function TokenCalendar({ model: t, onSettled }: { model: TokensModel; onS
               {kA}
             </text>
             <text x={mid} y={topH - 4} textAnchor="middle" fill="#fff" fillOpacity={0.75} style={font(700, 10)}>
-              clean {kA === 1 ? "day" : "days"}, all yours
+              good {kA === 1 ? "day" : "days"}, all yours
             </text>
           </>
         )}
@@ -262,7 +263,7 @@ export function TokenStrip({ model: t, pactId, light = false }: { model: TokensM
       cells.push(<rect key={i} x={r1(cx - full / 2)} y={r1(16 - full / 2)} width={r1(full)} height={r1(full)} rx={r1(full * 0.26)} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeDasharray="2 2" />);
     }
   }
-  const label = `This week ${clean} of ${wk.target} clean. ${t.next ? `${t.next.need} to the ${t.next.m}-day token.` : ""}`;
+  const label = `This week ${clean} of ${wk.target} good days. ${t.next ? `${t.next.need} to the ${t.next.m}-day token.` : ""}`;
   // weeks start on the pact's own weekday: letter each day, and mark where this week ends
   const letters = [];
   for (let i = wk.from; i < wk.to; i++) {

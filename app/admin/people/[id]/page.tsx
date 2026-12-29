@@ -79,7 +79,6 @@ async function Person({ params }: { params: PageProps<"/admin/people/[id]">["par
                   <span className="text-ink-2">
                     {" "}
                     · for {formatDay(c.day)}
-                    {c.madeUp ? " · made up" : ""}
                   </span>
                 </span>
                 <span className="tnum text-[13px] text-ink-2">{dateTime(c.at, tz)}</span>

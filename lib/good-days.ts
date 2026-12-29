@@ -205,8 +205,11 @@ function taking(g: GoodDays, userId: string) {
  */
 export function yesterdayOpen(g: GoodDays, userId: string): boolean {
   const yesterday = addDays(g.today, -1);
-  if (!taking(g, userId) || dayKind(g, userId, yesterday) !== "empty") return false;
-  if (g.kind === "break" || g.cadence === "daily") return true;
+  if (!g.people[userId]?.here || dayKind(g, userId, yesterday) !== "empty") return false;
+  // break pacts ask new people too: their first answer is how they start. Pushes also check canRemind().
+  if (g.kind === "break") return true;
+  if (!taking(g, userId)) return false;
+  if (g.cadence === "daily") return true;
   const at = diffDays(g.startDate, yesterday);
   const days = g.people[userId].days;
   if ((at + 1) % 7 !== 0 && at !== days.length - 1) return false;

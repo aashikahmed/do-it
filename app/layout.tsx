@@ -15,7 +15,7 @@ const brico = Bricolage_Grotesque({
 
 export const metadata: Metadata = {
   title: { default: "Do it.", template: "%s · Do it." },
-  description: "Pick a goal, pick your people, and keep the chain going together.",
+  description: "Pick a goal, pick your people, and make every good day count.",
   applicationName: "Do it.",
   appleWebApp: { capable: true, title: "Do it.", statusBarStyle: "default" },
   formatDetection: { telephone: false },

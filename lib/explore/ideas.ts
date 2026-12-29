@@ -4610,7 +4610,7 @@ export const IDEAS: Idea[] = [
     needs: ["a shelf or hook by the door"],
     cost: "free",
     goodWith: ["solo", "partner", "group", "family", "remote"],
-    together: "Nobody has to prove it; the honesty is the joke, and the streak is the trophy.",
+    together: "Nobody has to prove it; the honesty is the joke, and the good days are the trophy.",
     firstStep: "Put a small basket outside the bathroom door and drop your phone in it.",
     cravingPlan: "When I sit down, I'll leave the phone on the shelf outside the door.",
     levels: {
