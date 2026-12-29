@@ -121,17 +121,14 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
   if (!due.length && !finished.length) return 0;
 
   const ids = [...new Set([...due, ...finished].map((p) => p.id))];
-  // misses only mean something on break pacts, and there we need all of them: they decide everyone's total
-  const breakIds = ids.filter((id) => all.some((p) => p.id === id && p.kind === "break"));
   const [members, checkins, misses] = await Promise.all([
     // people who left too: their good days stay in the total
     fetchAll<M>(() =>
       admin.from("pact_members").select("pact_id,user_id,joined_on,left_on,profile:profiles(display_name,timezone)").in("pact_id", ids).order("pact_id").order("user_id"),
     ),
     fetchAll<C>(() => admin.from("checkins").select("pact_id,user_id,day,value").in("pact_id", ids).order("id")),
-    breakIds.length
-      ? fetchAll<C>(() => admin.from("misses").select("pact_id,user_id,day").in("pact_id", breakIds).order("pact_id").order("user_id").order("day"))
-      : { data: [], error: null },
+    // all of them: they decide everyone's total on break pacts, and who's done with yesterday on build ones
+    fetchAll<C>(() => admin.from("misses").select("pact_id,user_id,day").in("pact_id", ids).order("pact_id").order("user_id").order("day")),
   ]);
   // half the check-ins would read as people who haven't logged: send nothing, the next run catches up
   for (const res of [members, checkins, misses]) if (res.error) throw new Error(res.error.message);

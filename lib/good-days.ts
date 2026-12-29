@@ -43,6 +43,8 @@ export interface PersonDays {
   started: boolean;
   /** the first of 3 or more days in a row (7 on weekly pacts) that ended with nothing logged, right up to today; or null */
   quietSince: Day | null;
+  /** build pacts: they've said they didn't do it yesterday. Still an empty day, but nobody asks again. */
+  passed: boolean;
   week: PersonWeek | null;
 }
 
@@ -77,7 +79,7 @@ export interface GoodDaysInput {
   today: Day;
 }
 
-/** Everyone's entries by day: the one place that decides what makes a day good. Misses on build pacts say nothing. */
+/** Everyone's entries by day: the one place that decides what makes a day good. A miss on a build pact doesn't make a day bad. */
 export function answersBy(pact: GoodDaysInput["pact"], checkins: CheckinCore[], misses: MissCore[]): Map<string, Map<Day, Answer>> {
   const out = new Map<string, Map<Day, Answer>>();
   const put = (user: string, day: Day, answer: Answer) => {
@@ -141,6 +143,7 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
       here,
       started,
       quietSince: phase === "active" && here && started ? quietFrom(all, days, at, QUIET_DAYS[pact.cadence]) : null,
+      passed: kind === "build" && misses.some((x) => x.user_id === m.user_id && x.day === addDays(today, -1)),
       week: week && here ? personWeek(days, at, { from: diffDays(startDate, week.start), to: diffDays(startDate, week.end) }, pact.times_per_week, kind, m.joined_on > week.start) : null,
     };
   }
@@ -208,7 +211,7 @@ export function yesterdayOpen(g: GoodDays, userId: string): boolean {
   if (!g.people[userId]?.here || dayKind(g, userId, yesterday) !== "empty") return false;
   // break pacts ask new people too: their first answer is how they start. Pushes also check canRemind().
   if (g.kind === "break") return true;
-  if (!taking(g, userId)) return false;
+  if (!taking(g, userId) || g.people[userId].passed) return false;
   if (g.cadence === "daily") return true;
   const at = diffDays(g.startDate, yesterday);
   const days = g.people[userId].days;

@@ -232,6 +232,13 @@ describe("yesterday and reminders", () => {
     expect(canRemind(state(daily, d(5), [], [], both), B)).toBe(true);
   });
 
+  it("build: stops asking once they've said they didn't do it", () => {
+    const g = state(daily, d(5), on(A, 1, 2), [{ user_id: A, day: d(4) }]);
+    expect(dayKind(g, A, d(4))).toBe("empty");
+    expect(yesterdayOpen(g, A)).toBe(false);
+    expect(yesterdayOpen(state(daily, d(6), on(A, 1, 2), [{ user_id: A, day: d(4) }]), A)).toBe(true);
+  });
+
   it("asks someone new to a break pact about yesterday, without a reminder", () => {
     const g = state(quit, d(5), on(A, 3), [], both);
     expect([yesterdayOpen(g, B), canRemind(g, B)]).toEqual([true, false]);

@@ -120,6 +120,14 @@ describe("the reminder cron", () => {
     expect(sent.map((s) => s.body).slice(1)).toEqual(["14 good days in 14, 27 between you. Go again?", "13 good days in 14, 27 between you. Go again?"]);
   });
 
+  it("doesn't mention yesterday to someone who said they didn't do it", async () => {
+    db.pact_members = [member("ana")];
+    db.checkins = log("ana", 1);
+    db.misses = log("ana", 2);
+    await hours(3, 3);
+    expect(sent.map((s) => s.body)).toEqual(["One more makes 2. Check in before midnight."]);
+  });
+
   it("sends nothing when the check-ins can't be loaded", async () => {
     broken = "checkins";
     expect((await runAt(d(4), 20)).status).toBe(500);
