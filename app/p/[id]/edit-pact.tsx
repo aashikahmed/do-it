@@ -21,7 +21,6 @@ import type { PactBundle } from "@/lib/data";
 import { addDays, formatDay } from "@/lib/dates";
 import { changedSince, draftOf, draftRules, editLock, lockText, rulesOf, ruleChanges, sameRules, startChoices, startLabel, trackText, type RuleDraft } from "@/lib/edit";
 import { unitFor } from "@/lib/measure";
-import { freezesFor } from "@/lib/streak";
 import { breakTitle, cadenceText, capitalize, firstName, inSentence, restDaysText, subjectOf } from "@/lib/view";
 import { weeksRun } from "@/lib/week";
 
@@ -151,8 +150,6 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
       : [{ panel: "track" as const, k: "Tracking", v: capitalize(trackText(rules)) }]),
   ];
 
-  const freezes = freezesFor(rules.cadence, rules.duration_days);
-  const comeBack = rulesDirty && rules.start_date !== pact.start_date && b.state.freezesUsed > 0;
   const told = others.length === 1 ? firstName(others[0].name) : "everyone else";
   // direction alone with nothing to say about it changes no words, so nobody is told
   const tells = rulesDirty && others.length > 0 && ruleChanges(rulesOf(pact), rules, pact.kind, b.today).length > 0;
@@ -281,7 +278,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
               <p className="px-1 text-[15px] leading-snug text-ink-2">
                 {rulesDirty && over
                   ? "That would already be over. Pick a later start or a longer pact."
-                  : `Ends ${formatDay(end, { day: "numeric", month: "short" })}. Everyone gets ${freezes} ${freezes === 1 ? "freeze" : "freezes"}.${rules.cadence === "weekly" ? ` Weeks run ${weeksRun(rules.start_date)}.` : ""}${comeBack ? " Freezes spent on days nobody logged come back." : ""}`}
+                  : `Ends ${formatDay(end, { day: "numeric", month: "short" })}.${rules.cadence === "weekly" ? ` Weeks run ${weeksRun(rules.start_date)}.` : ""}`}
                 {tells && !over && <b className="text-ink"> {isBreak ? `${capitalize(told)} will see what changed the next time they open it.` : `${capitalize(told)} will be told what changed.`}</b>}
                 {!rulesDirty && " You can change these until someone checks in."}
               </p>

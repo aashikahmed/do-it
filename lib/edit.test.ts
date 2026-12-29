@@ -24,7 +24,7 @@ const noSoda: PactRules = { ...build, measure: "none", direction: "down", unit: 
 describe("the form", () => {
   const cases: [string, Pact["kind"], PactRules][] = [
     ["daily count", "build", build],
-    ["streak only", "build", { ...build, measure: "none", unit: null, target: null }],
+    ["just check-ins", "build", { ...build, measure: "none", unit: null, target: null }],
     ["weekly run", "build", { ...build, cadence: "weekly", times_per_week: 3, duration_days: 28, measure: "distance", unit: "km", target: 3 }],
     ["faster mile", "build", { ...build, measure: "time", direction: "down", unit: null, target: 480 }],
     ["no soda, Fridays off", "break", { ...noSoda, rest_days: 32, ask_next_morning: true }],
@@ -62,7 +62,7 @@ function bundle(over: Partial<PactBundle> = {}, pact: Partial<Pact> = {}): PactB
     misses: [],
     changes: [],
     today: TODAY,
-    state: { phase: "upcoming" },
+    goodDays: { phase: "upcoming" },
     ...over,
   } as unknown as PactBundle;
 }
@@ -80,7 +80,7 @@ describe("editLock", () => {
 
   it("a miss locks it too, and never says who gave in", () => {
     const lock = editLock(bundle({ misses: [{ user_id: PRIYA, day: TODAY, created_at: `${TODAY}T10:00:00Z` }] }), ME)!;
-    expect(lockText(lock, "build", ME)).toBe("Priya called a day a miss, so these stay as they are.");
+    expect(lockText(lock, "build", ME)).toBe("Priya logged a day, so these stay as they are.");
     expect(lockText(lock, "break", ME)).toBe("Priya answered, so these stay as they are.");
   });
 
@@ -113,6 +113,10 @@ describe("ruleChanges", () => {
   it("notices which way is progress even without a goal", () => {
     const time: PactRules = { ...build, measure: "time", unit: null, target: null };
     expect(texts(time, { ...time, direction: "down" })).toEqual(["Tracking: time, faster is better (was time, longer is better)"]);
+  });
+
+  it("a pact with nothing to measure tracks just check-ins", () => {
+    expect(texts(build, { ...build, measure: "none", unit: null, target: null })).toEqual(["Tracking: just check-ins (was at least 20 push-ups)"]);
   });
 
   it("words break changes", () => {
@@ -148,6 +152,6 @@ describe("changedSince", () => {
     expect(changedSince(bundle({}, { edits }), PRIYA)).toBeNull();
     expect(changedSince(bundle({ checkins: [checkin(PRIYA, TODAY)] }, now), PRIYA)).toBeNull();
     expect(changedSince(bundle({ checkins: [checkin(ME, TODAY)] }, now), PRIYA)).not.toBeNull();
-    expect(changedSince(bundle({ state: { phase: "ended" } as PactBundle["state"] }, now), PRIYA)).toBeNull();
+    expect(changedSince(bundle({ goodDays: { phase: "ended" } as PactBundle["goodDays"] }, now), PRIYA)).toBeNull();
   });
 });
