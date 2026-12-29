@@ -13,14 +13,11 @@ export function HoldButton({
   label,
   holdingLabel = "Keep holding",
   busy,
-  disabled,
   onComplete,
 }: {
   label: string;
   holdingLabel?: string;
   busy?: boolean;
-  /** not ready yet (e.g. a choice still to make): shown faded, ignores presses */
-  disabled?: boolean;
   onComplete: () => void;
 }) {
   const progress = useMotionValue(0);
@@ -31,7 +28,7 @@ export function HoldButton({
   const fired = useRef(false);
 
   function start(e: React.PointerEvent) {
-    if (busy || disabled || e.button !== 0) return;
+    if (busy || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     fired.current = false;
     setHolding(true);
@@ -60,14 +57,14 @@ export function HoldButton({
   return (
     <motion.button
       type="button"
-      disabled={busy || disabled}
+      disabled={busy}
       onPointerDown={start}
       onPointerUp={cancel}
       onPointerCancel={cancel}
       onPointerLeave={cancel}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        if ((e.key === "Enter" || e.key === " ") && !busy && !disabled && !e.repeat) {
+        if ((e.key === "Enter" || e.key === " ") && !busy && !e.repeat) {
           e.preventDefault();
           onComplete();
         }

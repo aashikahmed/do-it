@@ -22,10 +22,10 @@ export function withOwnNumber(b: PactBundle, me: string): PactBundle {
 }
 
 /** Yours to set until your own first check-in. */
-export function canSetNumber(b: Pick<PactBundle, "pact" | "members" | "checkins" | "changes" | "state">, me: string) {
+export function canSetNumber(b: Pick<PactBundle, "pact" | "members" | "checkins" | "changes" | "goodDays">, me: string) {
   return (
     hasNumber(b.pact) &&
-    b.state.phase !== "ended" &&
+    b.goodDays.phase !== "ended" &&
     b.members.some((m) => m.user_id === me) &&
     !b.checkins.some((c) => c.user_id === me) &&
     !b.changes.some((c) => c.user_id === me)

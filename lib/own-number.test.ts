@@ -5,7 +5,7 @@ import { canSetNumber, numberOf, numbersDiffer, numberText, withOwnNumber } from
 const pact = { kind: "build", measure: "count", unit: "pages", direction: "up", target: 5 } as Pact;
 const member = (id: string, target: number | null = null) => ({ user_id: id, target }) as Member;
 const bundle = (over: Partial<PactBundle> = {}) =>
-  ({ pact, members: [member("a"), member("b", 20)], checkins: [], changes: [], state: { phase: "active" }, ...over }) as unknown as PactBundle;
+  ({ pact, members: [member("a"), member("b", 20)], checkins: [], changes: [], goodDays: { phase: "active" }, ...over }) as unknown as PactBundle;
 
 describe("your own number", () => {
   it("is the pact's until you set one, and 0 is any amount", () => {
@@ -29,7 +29,7 @@ describe("your own number", () => {
     expect(canSetNumber(bundle({ checkins: [{ user_id: "b" }] as PactBundle["checkins"] }), "a")).toBe(true);
     expect(canSetNumber(bundle({ checkins: [{ user_id: "a" }] as PactBundle["checkins"] }), "a")).toBe(false);
     expect(canSetNumber(bundle({ changes: [{ user_id: "a" }] as PactBundle["changes"] }), "a")).toBe(false);
-    expect(canSetNumber(bundle({ state: { phase: "ended" } as PactBundle["state"] }), "a")).toBe(false);
+    expect(canSetNumber(bundle({ goodDays: { phase: "ended" } as PactBundle["goodDays"] }), "a")).toBe(false);
     expect(canSetNumber(bundle(), "someone else")).toBe(false);
   });
   it("is worded plainly", () => {

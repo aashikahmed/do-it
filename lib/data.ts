@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { addDays, hourIn, todayIn, type Day } from "./dates";
 import { goodDaysState, type GoodDays } from "./good-days";
-import { computePactState, type Cadence, type Kind, type PactState } from "./streak";
+import type { Cadence, Kind } from "./streak";
 import type { Direction, Measure } from "./measure";
 import { buildSeries, seriesIds, type RoundLink, type Series } from "./rounds";
 import type { DayChange } from "./activity";
@@ -99,14 +99,12 @@ export interface PactBundle {
   pact: Pact;
   /** current members */
   members: Member[];
-  /** everyone who was ever in it (history + streak math) */
+  /** everyone who was ever in it (their days stay in the total) */
   allMembers: Member[];
   checkins: Checkin[];
-  /** one row per person covered; paid_by differs from covers when someone gave one of theirs */
-  freezes: { period_start: Day; used_by: string | null; paid_by: string | null; covers: string | null }[];
   /** nudges sent today (pact timezone) */
   nudges: { from_user: string; to_user: string }[];
-  /** "I missed it" calls (build pacts) and every "I gave in" (break pacts) */
+  /** every "I gave in" (break pacts) and "I didn't do it" (build pacts, where it changes nothing) */
   misses: { user_id: string; day: Day; created_at: string }[];
   /** days people changed from Activity, oldest first: what each said before */
   changes: DayChange[];
@@ -114,7 +112,6 @@ export interface PactBundle {
   hearts: Heart[];
   /** whether today can be answered yet (break pacts open at 6pm) */
   canAnswerToday: boolean;
-  state: PactState;
   /** everyone's good days, and where the pact is (lib/good-days.ts) */
   goodDays: GoodDays;
   today: Day;
@@ -162,7 +159,7 @@ export async function fetchAll<T>(build: () => any): Promise<{ data: T[]; error:
 export async function loadBundles(supabase: SupabaseClient, pactIds?: string | string[]) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- narrows any query builder to the given pacts
   const scope = (q: any, col: string) => (pactIds === undefined ? q : typeof pactIds === "string" ? q.eq(col, pactIds) : q.in(col, pactIds));
-  const [pacts, members, checkins, freezes, nudges, misses, hearts, changes] = await Promise.all([
+  const [pacts, members, checkins, nudges, misses, hearts, changes] = await Promise.all([
     scope(supabase.from("pacts").select("*"), "id"),
     scope(supabase.from("pact_members").select("pact_id,user_id,joined_on,joined_at,left_on,target,profile:profiles(display_name,avatar_url,timezone)"), "pact_id"),
     fetchAll<Checkin>(() =>
@@ -172,16 +169,14 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .order("created_at", { ascending: false })
         .order("id"),
     ),
-    scope(supabase.from("freezes").select("pact_id,period_start,used_by,paid_by,covers"), "pact_id"),
     scope(supabase.from("nudges").select("pact_id,from_user,to_user,day").gte("day", addDays(todayIn("UTC"), -2)), "pact_id"),
-    // build pacts only need yesterday's calls; break pacts show every "I gave in" in their history
     fetchAll<Row>(() => scope(supabase.from("misses").select("pact_id,user_id,day,created_at"), "pact_id").order("day").order("user_id")),
     fetchAll<Row>(() => scope(supabase.from("hearts").select("pact_id,checkin_id,from_user,kind,created_at"), "pact_id").order("created_at").order("checkin_id").order("from_user")),
     fetchAll<Row>(() =>
       scope(supabase.from("day_changes").select("pact_id,user_id,day,before,before_value,after,after_value,created_at"), "pact_id").order("created_at").order("id"),
     ),
   ]);
-  for (const r of [pacts, members, checkins, freezes, nudges, misses, hearts, changes]) if (r.error) throw new Error(r.error.message);
+  for (const r of [pacts, members, checkins, nudges, misses, hearts, changes]) if (r.error) throw new Error(r.error.message);
 
   return ((pacts.data ?? []) as Pact[]).map((pact): PactBundle => {
     const today = todayIn(pact.timezone);
@@ -199,7 +194,6 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
       }))
       .sort((a, b) => a.joined_at.localeCompare(b.joined_at));
     const cs = ((checkins.data ?? []) as Checkin[]).filter((c) => c.pact_id === pact.id).map((c) => ({ ...c, value: c.value === null ? null : Number(c.value) }));
-    const fz = ((freezes.data ?? []) as (Row & { period_start: Day; used_by: string | null; paid_by: string | null; covers: string | null })[]).filter((f) => f.pact_id === pact.id);
     const nd = ((nudges.data ?? []) as Row[])
       .filter((n) => n.pact_id === pact.id && n.day === today)
       .map((n) => ({ from_user: n.from_user as string, to_user: n.to_user as string }));
@@ -212,7 +206,6 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
       members: ms.filter((m) => !m.left_on),
       allMembers: ms,
       checkins: cs,
-      freezes: fz.map((f) => ({ period_start: f.period_start, used_by: f.used_by, paid_by: f.paid_by, covers: f.covers })),
       nudges: nd,
       misses: calls,
       changes: ((changes.data ?? []) as Row[])
@@ -230,7 +223,6 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .filter((h) => h.pact_id === pact.id)
         .map((h) => ({ checkin_id: h.checkin_id as string, from_user: h.from_user as string, kind: h.kind === "fire" ? "fire" : "heart", created_at: h.created_at as string })),
       canAnswerToday: canAnswerToday(pact),
-      state: computePactState(pact, ms, cs, fz, today, calls),
       goodDays: goodDaysState({ pact, members: ms, checkins: cs, misses: calls, today }),
       today,
       yesterday: addDays(today, -1),
@@ -266,16 +258,4 @@ export async function getPact(id: string): Promise<{ me: Me; bundle: PactBundle 
   if (ids.length < 2) return { me, bundle, series: null, at };
   const others = await loadBundles(supabase, ids.filter((x) => x !== id));
   return { me, bundle, series: buildSeries([bundle, ...others], ids, id, userId), at };
-}
-
-/** what the viewer still has to do in the current period */
-export function myProgress(b: PactBundle, userId: string) {
-  const cur = b.state.current;
-  const mine = b.checkins.filter((c) => c.user_id === userId);
-  const doneToday = mine.some((c) => c.day === b.today);
-  const doneYesterday = mine.some((c) => c.day === b.yesterday);
-  const count = cur ? cur.counts[userId] ?? 0 : 0;
-  const required = cur ? cur.required.includes(userId) : false;
-  const metPeriod = count >= b.state.need;
-  return { doneToday, doneYesterday, count, required, metPeriod };
 }

@@ -20,7 +20,7 @@ import { toast } from "@/components/toast";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
 import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
-import { betweenText, cadenceText, firstName, listNames, progressText, startsText, subjectOf } from "@/lib/view";
+import { betweenText, cadenceText, firstName, listNames, progressText, sinceDay, startsText, subjectOf } from "@/lib/view";
 import { limitOn } from "@/lib/streak";
 import { dayName, daysNeeded, weekDays, weekNote, weekRange, weeksRun } from "@/lib/week";
 import { WeekDots, WeekLetters } from "@/components/week-strip";
@@ -333,11 +333,6 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
       <ul>{members.map(row)}</ul>
     </section>
   );
-}
-
-/** "Tuesday", or "3 Nov" once that's a week or more ago */
-function sinceDay(day: Day, today: Day) {
-  return formatDay(day, diffDays(day, today) < 7 ? { weekday: "long" } : { day: "numeric", month: "short" });
 }
 
 /** "Stayed off it today", "1 cup today", "4 of 5 this week, had some today" */

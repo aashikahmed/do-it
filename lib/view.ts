@@ -224,7 +224,7 @@ function othersLine(b: PactBundle, others: Member[], of: (userId: string) => "in
 }
 
 /** "Tuesday", or "Nov 3" once a weekday could mean two of them */
-function sinceDay(day: Day, today: Day) {
+export function sinceDay(day: Day, today: Day) {
   return diffDays(day, today) < 7 ? formatDay(day, { weekday: "long" }) : formatDay(day, { month: "short", day: "numeric" });
 }
 
