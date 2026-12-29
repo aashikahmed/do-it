@@ -86,7 +86,7 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
         </div>
       ) : (
       <div className="space-y-3 px-4 pt-3">
-        {asksYesterday(b, me.id) && (pact.kind === "break" ? <AnswerCard b={b} me={me.id} onCelebrate={setBurst} /> : <ForgotCard b={b} me={me.id} onCelebrate={setBurst} />)}
+        {yesterdayOpen(b.goodDays, me.id) && (pact.kind === "break" ? <AnswerCard b={b} me={me.id} onCelebrate={setBurst} /> : <ForgotCard b={b} me={me.id} onCelebrate={setBurst} />)}
         <CatchUpCard b={b} me={me.id} />
         <ChangedCard b={shared} me={me.id} />
         {phase === "ended" ? (
@@ -242,9 +242,6 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
 /** "4 of 5 this week", or "6 days this week" past the target */
 const weekCount = (w: PersonWeek) => (w.count > w.target ? `${w.count} days this week` : `${w.count} of ${w.target} this week`);
 
-/** Should we ask this person about yesterday? Not once they've said "I didn't do it" (build pacts keep that as an empty day). */
-const asksYesterday = (b: PactBundle, id: string) => yesterdayOpen(b.goodDays, id) && !b.misses.some((m) => m.user_id === id && m.day === b.yesterday);
-
 // ───────────────────────── roster ─────────────────────────
 
 function Roster({ b, me }: { b: PactBundle; me: Me }) {
@@ -262,7 +259,7 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     const todays = b.checkins.find((c) => c.user_id === m.user_id && c.day === b.today);
     const today = dayKind(g, m.user_id, b.today);
     const done = !isBreak && p.week ? p.week.pace === "met" : today === "good";
-    const askYesterday = asksYesterday(b, m.user_id);
+    const askYesterday = yesterdayOpen(b.goodDays, m.user_id);
     // break pacts only nudge about yesterday; build pacts nudge anyone who hasn't done their part, new joiners too
     const canNudge = !isMe && g.phase === "active" && (askYesterday || (!isBreak && !done));
     const nudged = b.nudges.some((n) => n.from_user === me.id && n.to_user === m.user_id);
@@ -797,7 +794,7 @@ function BreakBar({ b, me, onCelebrate }: { b: PactBundle; me: Me; onCelebrate: 
   }
 
   // one question at a time: yesterday's card comes first
-  const yesterdayFirst = asksYesterday(b, me.id);
+  const yesterdayFirst = yesterdayOpen(b.goodDays, me.id);
   const asking = kind === "today" && b.canAnswerToday && !yesterdayFirst;
   const weekLine = week ? `${weekCount(week)}.` : null;
   const links = (
