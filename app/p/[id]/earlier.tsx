@@ -6,7 +6,7 @@ import { setDays } from "@/lib/client-actions";
 import { ValueInput } from "@/components/measure-input";
 import { Sheet } from "@/components/sheet";
 import { toast } from "@/components/toast";
-import { canChangeDay, catchUpRun, previewText, type DayAnswer, type EmptyRun } from "@/lib/activity";
+import { canChangeDay, catchUpRun, previewText, showsAsChanged, type DayAnswer, type EmptyRun } from "@/lib/activity";
 import type { PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
 import { dayKind } from "@/lib/good-days";
@@ -25,16 +25,16 @@ import { DaySheet, shortDay } from "./activity";
 type Look = "good" | "bad" | "empty" | "off" | "today" | "locked";
 
 /** what one of your days looks like, and "locked" for an empty one you can't fill in (before you joined, say) */
-function lookOf(b: PactBundle, me: string, day: Day): Look {
+function lookOf(b: PactBundle, me: string, day: Day, canYesterday: boolean): Look {
   if (day === b.today) return "today";
   const kind = dayKind(b.goodDays, me, day);
   if (kind === "good" || kind === "bad" || kind === "off") return kind;
-  return canPick(b, me, day) ? "empty" : "locked";
+  return canPick(b, me, day, canYesterday) ? "empty" : "locked";
 }
 
-/** can you open this day? Yesterday can always be logged while it's in the pact. */
-function canPick(b: PactBundle, me: string, day: Day) {
-  return day === b.yesterday || canChangeDay(b.pact, b.members.find((m) => m.user_id === me), day, b.today);
+/** can you open this day? `canYesterday`: yesterday has a tab of its own, which can log it even before `joined_on`. */
+function canPick(b: PactBundle, me: string, day: Day, canYesterday: boolean) {
+  return (canYesterday && day === b.yesterday) || canChangeDay(b.pact, b.members.find((m) => m.user_id === me), day, b.today);
 }
 
 const LOOK: Record<Look, CSSProperties> = {
@@ -52,7 +52,7 @@ const LOOK: Record<Look, CSSProperties> = {
 };
 
 /** your round, oldest first, columns starting on the pact's own weekday; tap a day you can fill in or change */
-export function RoundCalendar({ b, me, onPick }: { b: PactBundle; me: string; onPick: (d: Day) => void }) {
+export function RoundCalendar({ b, me, canYesterday, onPick }: { b: PactBundle; me: string; canYesterday: boolean; onPick: (d: Day) => void }) {
   const days = pactDays(b.pact.start_date, b.pact.duration_days, b.today);
   const bad = b.pact.measure === "count" ? "over the limit" : "gave in";
   const said: Record<Look, string> = { good: "good day", bad, empty: "nothing logged", off: "day off", today: "today", locked: "can't be changed" };
@@ -61,8 +61,8 @@ export function RoundCalendar({ b, me, onPick }: { b: PactBundle; me: string; on
     <div>
       <div className="grid grid-cols-7 gap-1.5">
         {days.map((d) => {
-          const look = lookOf(b, me, d);
-          const tappable = look !== "off" && look !== "today" && canPick(b, me, d);
+          const look = lookOf(b, me, d, canYesterday);
+          const tappable = look !== "off" && look !== "today" && canPick(b, me, d, canYesterday);
           return (
             <button
               key={d}
@@ -104,7 +104,7 @@ export function EarlierPanel({ b, me, onYesterday, onDone }: { b: PactBundle; me
   return (
     <div>
       <p className="mb-3 text-[15px] text-ink-2">Tap a day to fill it in or change it.</p>
-      <RoundCalendar b={b} me={me} onPick={(d) => (d === b.yesterday && onYesterday ? onYesterday() : setDay(d))} />
+      <RoundCalendar b={b} me={me} canYesterday={!!onYesterday} onPick={(d) => (d === b.yesterday && onYesterday ? onYesterday() : setDay(d))} />
     </div>
   );
 }
@@ -216,6 +216,9 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
     return a && a !== "skip" ? [{ day: d, did: a.did, value: a.value }] : [];
   });
   const skipped = days.filter((d) => answers[d] === "skip");
+  // the days in a catch-up were empty, so a "didn't do it" on a build pact has nothing to show
+  const shown = chosen.filter((a) => showsAsChanged(pact.kind, false, a.did)).length;
+  const seen = !shown ? "" : shown === chosen.length ? " Your partners see these days as changed." : " Your partners see the days you did it as changed.";
   const summary = step >= days.length && chosen.length ? previewText(b, me, chosen) : null;
 
   function rememberSkips() {
@@ -323,7 +326,7 @@ function CatchUpSheet({ b, me, days, onClose }: { b: PactBundle; me: string; day
           <button disabled={busy} onClick={save} className="mt-5 h-14 w-full rounded-2xl bg-ink text-[17px] font-extrabold text-white disabled:opacity-40">
             {busy ? "Saving…" : chosen.length ? `Save ${chosen.length === 1 ? "1 day" : `${chosen.length} days`}` : "Done"}
           </button>
-          <p className="mt-2 mb-2 text-center text-[13px] text-ink-3">Tap a day to change your answer. Your partners see these days as changed.</p>
+          <p className="mt-2 mb-2 text-center text-[13px] text-ink-3">Tap a day to change your answer.{seen}</p>
         </div>
       )}
     </Sheet>

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { activityDays, canChangeDay, catchUpRun, previewText, type ActivityCheckin, type ActivityMiss, type DayChange } from "./activity";
+import { activityDays, canChangeDay, catchUpRun, previewText, showsAsChanged, type ActivityCheckin, type ActivityMiss, type DayChange } from "./activity";
 import type { PactBundle } from "./data";
 import { addDays } from "./dates";
-import { goodDaysState } from "./good-days";
+import { goodDaysState, yesterdayOpen } from "./good-days";
 import type { Kind, MemberCore, MissCore, PactCore } from "./streak";
 
 const A = "a";
@@ -136,5 +136,25 @@ describe("what a change makes", () => {
   it("adds up several days at once, and a day over the limit isn't one", () => {
     const answers = [{ day: "2026-11-04", did: true, value: 1 }, { day: "2026-11-05", did: true, value: 4 }, { day: "2026-11-06", did: false, value: null }];
     expect(preview({ ...quit, target: 2 }, range("2026-11-01", 3), answers)?.text).toBe("That makes 4 good days.");
+  });
+});
+
+describe("what partners see as changed", () => {
+  it("mirrors activityDays(): an empty build day answered \"I didn't do it\" shows nothing", () => {
+    expect(showsAsChanged("build", false, false)).toBe(false);
+    expect(showsAsChanged("build", false, null)).toBe(false);
+    expect(showsAsChanged("build", true, false)).toBe(true);
+    expect(showsAsChanged("build", false, true)).toBe(true);
+    expect(showsAsChanged("break", false, false)).toBe(true);
+  });
+});
+
+describe("yesterday for someone who joined midweek", () => {
+  it("can be logged, but not answered \"I didn't do it\" before joined_on", () => {
+    const pact: PactCore = { kind: "build", cadence: "weekly", times_per_week: 3, duration_days: 28, start_date: "2026-11-01", freezes_allowed: 0 };
+    const member = { user_id: "z", joined_on: "2026-11-08" };
+    const g = goodDaysState({ pact, members: [member], checkins: [{ user_id: "z", day: "2026-11-04" }, { user_id: "z", day: "2026-11-05" }], misses: [], today: "2026-11-08" });
+    expect(yesterdayOpen(g, "z")).toBe(true);
+    expect(canChangeDay(pact, member, "2026-11-07", "2026-11-08")).toBe(false);
   });
 });

@@ -132,6 +132,14 @@ export interface DayAnswer {
   value: number | null;
 }
 
+/**
+ * Will a day answered with set_day() show up as changed? "I didn't do it" on a build pact only has a row when it
+ * replaces a check-in (see activityDays()).
+ */
+export function showsAsChanged(kind: Kind, hadCheckin: boolean, did: boolean | null) {
+  return kind === "break" || hadCheckin || did === true;
+}
+
 /** What your number becomes once these days are answered this way. Null when there's nothing to say: 0 stays 0. */
 export function previewText(b: Pick<PactBundle, "pact" | "allMembers" | "checkins" | "misses" | "today" | "goodDays">, me: string, answers: DayAnswer[]): { text: string; up: boolean } | null {
   const before = b.goodDays.people[me]?.good ?? 0;

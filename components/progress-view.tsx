@@ -8,7 +8,6 @@ import { diffDays, formatDay, type Day } from "@/lib/dates";
 import { dayKind, goodDaysText, type DayKind } from "@/lib/good-days";
 import { FEELS, formatDuration, formatShort, formatValue, pactDays, progressStats, type Tracking } from "@/lib/measure";
 import { firstName } from "@/lib/view";
-import { isRestDay } from "@/lib/streak";
 import { Avatar } from "./avatar";
 
 /** Distinct, high-contrast line colors for comparing people (avatar colors can collide). */
@@ -26,7 +25,7 @@ export function ProgressView({ b, me }: { b: PactBundle; me: Me }) {
   // your own days open the same form as Change a day
   const [pick, setPick] = useState<Day | null>(null);
   const member = b.members.find((m) => m.user_id === me.id);
-  const canPick = (d: Day) => d !== b.today && !isRestDay(pact, d) && (d === b.yesterday || canChangeDay(pact, member, d, b.today));
+  const canPick = (d: Day) => canChangeDay(pact, member, d, b.today);
   const onPick = who === me.id && member ? { can: canPick, pick: setPick } : undefined;
 
   if (b.goodDays.phase === "upcoming") {
