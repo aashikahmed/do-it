@@ -1,7 +1,7 @@
 import type { Day } from "./dates";
 import type { GoodDays } from "./good-days";
 import { progressStats, type Direction } from "./measure";
-import type { Phase, PactState } from "./streak";
+import type { Phase } from "./streak";
 
 export interface RoundLink {
   id: string;
@@ -26,11 +26,6 @@ export function seriesIds(links: RoundLink[], id: string): string[] {
     seen.add(cur);
   }
   return [...back, id, ...fwd];
-}
-
-/** periods that count as kept: done, or saved with a freeze */
-export function keptCount(state: Pick<PactState, "periods">) {
-  return state.periods.filter((p) => p.status === "done" || p.status === "frozen").length;
 }
 
 export interface RoundSummary {

@@ -19,8 +19,8 @@ import { ShareInvite } from "@/components/share-invite";
 import { toast } from "@/components/toast";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
-import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type GoodDays, type PersonWeek } from "@/lib/good-days";
-import { cadenceText, firstName, listNames, progressText, startsText, subjectOf } from "@/lib/view";
+import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
+import { betweenText, cadenceText, firstName, listNames, progressText, startsText, subjectOf } from "@/lib/view";
 import { limitOn } from "@/lib/streak";
 import { dayName, daysNeeded, weekDays, weekNote, weekRange, weeksRun } from "@/lib/week";
 import { WeekDots, WeekLetters } from "@/components/week-strip";
@@ -145,6 +145,7 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
   const ended = goodDays.phase === "ended";
   const mine = goodDays.people[me.id];
   const big = mine?.good ?? 0;
+  const between = betweenText(goodDays);
   const isBreak = pact.kind === "break";
   const lanes = useMemo(
     () => (isBreak ? null : buildLanes({ pact, goodDays, members: b.members, me: me.id, today: b.today })),
@@ -220,10 +221,10 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
               <dd>{weekCount(mine.week)}</dd>
             </div>
           )}
-          {inGroup(goodDays) && goodDays.phase !== "upcoming" && (
+          {between && (
             <div>
               <dt className="sr-only">Everyone together</dt>
-              <dd>{goodDays.between} between you</dd>
+              <dd>{between}</dd>
             </div>
           )}
         </dl>
@@ -237,9 +238,6 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
     </section>
   );
 }
-
-/** was anyone else ever in it? Then there's a total between everyone. */
-const inGroup = (g: GoodDays) => Object.keys(g.people).length > 1;
 
 /** "4 of 5 this week", or "6 days this week" past the target */
 const weekCount = (w: PersonWeek) => (w.count > w.target ? `${w.count} days this week` : `${w.count} of ${w.target} this week`);
@@ -279,7 +277,9 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     } else if (p.quietSince) status = `Quiet since ${sinceDay(p.quietSince, b.today)}`;
     else {
       status = isBreak ? breakStatus(b, m.user_id, todays) : p.week ? `${weekCount(p.week)}${todays ? ", done today" : ""}` : todays ? describe(todays, pact) : "Not yet";
-      sub = weekNote(g, m.user_id, isMe ? undefined : first) ?? (askYesterday ? (isBreak ? "Hasn't answered for yesterday" : "Yesterday can still be logged") : null);
+      // out of reach, the note is only the count, which the status already says
+      const note = p.week?.pace === "out" ? null : weekNote(g, m.user_id, isMe ? undefined : first);
+      sub = note ?? (askYesterday ? (isBreak ? "Hasn't answered for yesterday" : "Yesterday can still be logged") : null);
     }
     // their days this week as dots, under the letters at the top of the list
     const days = weekDays(g, m.user_id);
@@ -1151,6 +1151,7 @@ function Recap({ b, me }: { b: PactBundle; me: Me }) {
   const { pact, goodDays: g } = b;
   const good = g.people[me.id]?.good ?? 0;
   const { total } = g.possible;
+  const between = betweenText(g);
   const mine = b.checkins.filter((c) => c.user_id === me.id && c.value !== null).map((c) => ({ day: c.day, value: c.value as number }));
   const stats = pact.measure !== "none" && mine.length ? progressStats(mine, pact.direction, pact.start_date) : null;
   const per = b.allMembers
@@ -1168,7 +1169,7 @@ function Recap({ b, me }: { b: PactBundle; me: Me }) {
     <section className="rounded-[24px] bg-paper p-5">
       <p className="display text-[48px] font-extrabold">{good >= total ? "Every single one." : "That's a wrap."}</p>
       <p className="mt-3 text-[16px] text-ink-2">
-        {goodDaysText(good)} in {total}.{inGroup(g) && ` ${g.between} between you.`}
+        {goodDaysText(good)} in {total}.{between && ` ${between}.`}
       </p>
 
       {stats && stats.change !== null && (
@@ -1284,7 +1285,7 @@ function AllRounds({ b, series }: { b: PactBundle; series: Series }) {
       <h2 className="text-[17px] font-extrabold">All rounds</h2>
       <p className="display tnum mt-3 text-[44px] font-extrabold">{series.good}</p>
       <p className="text-[16px] font-semibold text-ink-2">
-        good {series.good === 1 ? "day" : "days"} across {n} rounds.{(inGroup(b.goodDays) || series.between > series.good) && ` ${series.between} between you.`}
+        good {series.good === 1 ? "day" : "days"} across {n} rounds.{series.between > series.good && ` ${series.between} between you.`}
       </p>
       {series.mine && (
         <p className="mt-3 text-[15px] text-ink-2">
