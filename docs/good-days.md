@@ -73,7 +73,7 @@ Two additions:
 - **Back on it**: when someone logs a good day today after at least one bad or empty day (break: yesterday was a "gave in"; build daily: yesterday empty; build weekly: nothing for 7 days), and it isn't their first, the usual celebration says "Back on it. That's 15 good days."
 - **What changed card**: one card, once per person per device (localStorage), shown on the home screen to people with a pact that started before the release. It says streaks and freezes are gone, the number is now your own good days, and why it may have changed. A constant holds the release day.
 
-What must not change: the check-in windows and guards in SQL, sign-in, `Fresh`/`refreshSoon()`, Explore staying static, notification timing rules in `lib/reminders.ts`, and pushes per person per day (never more than now).
+What must not change: the check-in windows and guards in SQL, sign-in, `Fresh`/`refreshSoon()`, Explore staying static, notification timing rules in `lib/reminders.ts`, and the most pushes anyone gets in a day (never higher than now; break pacts may ask about yesterday on mornings that used to be silent).
 
 Code shape: the rules live in one pure, tested module, `lib/good-days.ts`. Screens and the cron read it instead of `streak`, `freezesLeftBy`, `paused`, `autoFreezes`, `repair` or `late`. Remove functions, components and tests that nothing uses any more, except the engine itself (`computePactState` in `lib/streak.ts`), which goes in pull request 4. Leave the SQL freeze functions and the `freezes` table alone.
 

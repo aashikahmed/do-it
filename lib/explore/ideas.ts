@@ -4191,7 +4191,7 @@ export const IDEAS: Idea[] = [
       starting: {
         rules: { mode: "days", days: 28, allowance: 3 },
         pickIf: "You buy something unplanned most days",
-        why: "Four clean days a week, so a slip on a hard day doesn't end it.",
+        why: "Four good days a week, so a slip on a hard day doesn't end it.",
       },
       regular: {
         rules: { mode: "days", days: 28, allowance: 1 },
@@ -4408,7 +4408,7 @@ export const IDEAS: Idea[] = [
       regular: {
         rules: { mode: "days", days: 28, allowance: 2 },
         pickIf: "You bite most days but catch it quickly",
-        why: "Five clean days a week, with room for a stressful one.",
+        why: "Five good days a week, with room for a stressful one.",
       },
       further: {
         rules: { mode: "none", days: 30 },
@@ -4489,7 +4489,7 @@ export const IDEAS: Idea[] = [
       starting: {
         rules: { mode: "days", days: 28, allowance: 3 },
         pickIf: "It comes up on most days with colleagues or family",
-        why: "Four clean days a week leaves room for a day you slip.",
+        why: "Four good days a week leaves room for a day you slip.",
       },
       regular: {
         rules: { mode: "days", days: 28, allowance: 1 },
