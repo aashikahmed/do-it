@@ -120,6 +120,13 @@ describe("the reminder cron", () => {
     expect(sent.map((s) => s.body).slice(1)).toEqual(["14 good days in 14, 27 between you. Go again?", "13 good days in 14, 27 between you. Go again?"]);
   });
 
+  it("break: someone who never answered gets no question, and doesn't hold up the finish", async () => {
+    db.pacts = [pact({ kind: "break", title: "No soda", subject: "soda" })];
+    db.checkins = log("ana", ...Array.from({ length: 14 }, (_, i) => i + 1));
+    await hours(13, 16);
+    expect(got()).toEqual(["15T09 ana: 📖 14 days, done", "15T09 ben: 📖 14 days, done"]);
+  });
+
   it("sends nothing when the check-ins can't be loaded", async () => {
     broken = "checkins";
     expect((await runAt(d(4), 20)).status).toBe(500);
