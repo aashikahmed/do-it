@@ -45,6 +45,8 @@ export interface PersonDays {
   quietSince: Day | null;
   /** build pacts: they've said they didn't do it yesterday. Still an empty day, but nobody asks again. */
   passed: boolean;
+  /** break pacts: they had already joined yesterday but only count from later (`joined_on`), and haven't answered for it */
+  firstDays: boolean;
   week: PersonWeek | null;
 }
 
@@ -63,16 +65,19 @@ export interface GoodDays {
   people: Record<string, PersonDays>;
   /** everyone's good days together, people who left included */
   between: number;
-  /** good days one person could have: every day but days off. `soFar` includes today. */
-  possible: { soFar: number; total: number };
+  /** good days one person could have: every day but days off */
+  possible: { total: number };
   /** weekly pacts: the week in progress. `number` is 1-based, `daysLeft` includes today. */
   week: { number: number; of: number; start: Day; end: Day; daysLeft: number } | null;
 }
 
 export interface GoodDaysInput {
   pact: Pick<PactCore, "start_date" | "duration_days" | "cadence" | "times_per_week" | "kind" | "target" | "limit_step" | "rest_days">;
-  /** everyone who was ever in it: people who left keep their days */
-  members: MemberCore[];
+  /**
+   * everyone who was ever in it: people who left keep their days. `joined_day` is the calendar day they really joined,
+   * in the pact's timezone. Only the screens need it (see `firstDays`).
+   */
+  members: (MemberCore & { joined_day?: Day })[];
   checkins: CheckinCore[];
   misses: MissCore[];
   /** in the pact's timezone */
@@ -125,7 +130,10 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
     const checkedIn = checkins.filter((c) => c.user_id === m.user_id && c.day >= startDate && c.day <= endDate && c.day <= today).map((c) => c.day);
     // theirs from the day they joined. `joined_on` is the next day (or week) for someone who joined partway through,
     // but they can check in straight away, and then it's from there.
-    const from = checkedIn.reduce((a, b) => (b < a ? b : a), m.joined_on);
+    // "I gave in" is an answer too, but only a check-in makes the days up to `joined_on` count toward going quiet.
+    const earliest = (days: Day[], first: Day) => days.reduce((a, b) => (b < a ? b : a), first);
+    const quietAfter = earliest(checkedIn, m.joined_on);
+    const from = earliest([...mine.keys()].filter((d) => d >= startDate && d <= today), quietAfter);
     const days = all.map((day, i): DayKind => {
       const answer = mine.get(day);
       if (answer && i <= at) return answer;
@@ -142,8 +150,9 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
       days,
       here,
       started,
-      quietSince: phase === "active" && here && started ? quietFrom(all, days, at, QUIET_DAYS[pact.cadence]) : null,
+      quietSince: phase === "active" && here && started ? quietFrom(all, days, at, QUIET_DAYS[pact.cadence], quietAfter) : null,
       passed: kind === "build" && misses.some((x) => x.user_id === m.user_id && x.day === addDays(today, -1)),
+      firstDays: kind === "break" && days[at - 1] === "out" && !off[at - 1] && !!m.joined_day && m.joined_day <= all[at - 1] && all[at - 1] < m.joined_on,
       week: week && here ? personWeek(days, at, { from: diffDays(startDate, week.start), to: diffDays(startDate, week.end) }, pact.times_per_week, kind, m.joined_on > week.start) : null,
     };
   }
@@ -159,17 +168,17 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
     dayNumber: Math.min(Math.max(at + 1, 1), length),
     people,
     between: Object.values(people).reduce((n, p) => n + p.good, 0),
-    possible: { soFar: off.filter((o, i) => !o && i <= at).length, total: off.filter((o) => !o).length },
+    possible: { total: off.filter((o) => !o).length },
     week,
   };
 }
 
-/** walks back from yesterday over empty days; days off neither count nor end the run */
-function quietFrom(all: Day[], days: DayKind[], at: number, limit: number): Day | null {
+/** walks back from yesterday over empty days, no further than `first`; days off neither count nor end the run */
+function quietFrom(all: Day[], days: DayKind[], at: number, limit: number, first: Day): Day | null {
   if (days[at] === "good" || days[at] === "bad") return null;
   let run = 0;
   let since: Day | null = null;
-  for (let i = at - 1; i >= 0; i--) {
+  for (let i = at - 1; i >= 0 && all[i] >= first; i--) {
     if (days[i] === "off") continue;
     if (days[i] !== "empty") break;
     run++;
@@ -208,7 +217,10 @@ function taking(g: GoodDays, userId: string) {
  */
 export function yesterdayOpen(g: GoodDays, userId: string): boolean {
   const yesterday = addDays(g.today, -1);
-  if (!g.people[userId]?.here || dayKind(g, userId, yesterday) !== "empty") return false;
+  if (!g.people[userId]?.here) return false;
+  // the first days on a break pact, before they count: asked on screen, never pushed
+  if (g.people[userId].firstDays) return true;
+  if (dayKind(g, userId, yesterday) !== "empty") return false;
   // break pacts ask new people too: their first answer is how they start. Pushes also check canRemind().
   if (g.kind === "break") return true;
   if (!taking(g, userId) || g.people[userId].passed) return false;

@@ -259,7 +259,8 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     const todays = b.checkins.find((c) => c.user_id === m.user_id && c.day === b.today);
     const today = dayKind(g, m.user_id, b.today);
     const done = !isBreak && p.week ? p.week.pace === "met" : today === "good";
-    const askYesterday = yesterdayOpen(b.goodDays, m.user_id);
+    // on a break pact nobody is nudged about their first days, before they count: only their own screen asks
+    const askYesterday = yesterdayOpen(b.goodDays, m.user_id) && !(isBreak && m.joined_on > b.yesterday);
     // break pacts only nudge about yesterday; build pacts nudge anyone who hasn't done their part, new joiners too
     const canNudge = !isMe && g.phase === "active" && (askYesterday || (!isBreak && !done));
     const nudged = b.nudges.some((n) => n.from_user === me.id && n.to_user === m.user_id);
