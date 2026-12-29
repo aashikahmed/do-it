@@ -37,7 +37,7 @@ npm run build
 
 **Pages.** Every page is a sync shell plus `<Suspense>` around its data component. Anything that reads cookies or auth goes behind Suspense.
 
-**Streak rules.** The logic lives only in `lib/streak.ts`, which is pure and tested. Some rules are enforced in SQL too (the check-in window, the freeze cap and the freeze allowance). If you change a rule, change both and add tests. [README.md](README.md) explains the product rules.
+**Good days.** The rules live only in `lib/good-days.ts`, which is pure and tested, and who gets which push lives in `lib/push-rules.ts`. If you change a rule, add tests. SQL doesn't count good days, but it does enforce which days can be logged or changed, so change both sides if you touch that. [README.md](README.md) explains the product rules, and [docs/good-days.md](docs/good-days.md) has the spec and what's still to come.
 
 **UI.** The app is mobile only, in a 440px column. Use the tokens in `app/globals.css`. Copy is plain and in sentence case, with no arrows and no all-caps labels.
 

@@ -12,7 +12,7 @@ Ideas, deferred work and half-formed thoughts, kept for later. Nothing here is a
 ## Ideas
 
 ### Good days instead of freezes
-Added 2026-12-29 · `shaping` · high priority
+Added 2026-12-29 · `in progress` · high priority
 
 Freezes add a behaviour of their own: once a week is lost, nothing rewards stopping, so people carry on until the next one. Drop freezes, pauses and the shared streak, and count good days that only add up, for build and break pacts. Three proposals, each ending in open decisions:
 - Good days, no freezes: https://claude.ai/artifact/Nr31xHoPJUXgkagurbQPzd
@@ -77,17 +77,6 @@ Open questions:
 - How it shows: roster "Away until Sat", a distinct link on the chain, no reminders or nudges while away, a "welcome back" when it ends.
 - Rules go in `lib/streak.ts` and get mirrored in SQL (check-in window trigger, `period_required()`).
 
-### Earn back a freeze
-Added 2026-11-19 · `idea`
-
-When someone runs out of freezes, give them a way to earn one back. First thought: watch a short motivational video (YouTube or similar). Just a thought for now; the mechanism is open.
-
-Open questions:
-- What earns it: a video, a bonus effort (e.g. an extra check-in or a double session), a milestone (every 7 days kept), a partner vouching for you? It should cost something, or freezes stop meaning anything.
-- Caps: how many can be earned per pact or round, and does it go above `freezes_allowed`? The freeze cap trigger and the `create_pact` allowance in SQL would need to know about it.
-- A watched video can't really be verified (player events are easy to fake). Is the honour system fine here?
-- Can an earned freeze be given to a partner like any other?
-
 ### Explore
 Added 2026-11-19, reworked 2026-11-25 · `in progress`
 
@@ -150,6 +139,17 @@ Added 2026-11-25 · `idea`
 A one-line summary with Edit on "Now bring someone in", since the create flow never reads the choices back. Left out of Edit a pact: the owner wants Edit in the pact's menu only.
 
 ## Shipped or dropped
+
+### Earn back a freeze
+Added 2026-11-19 · `dropped` 2026-12-29: good days replaced freezes, so there's nothing to earn back
+
+When someone runs out of freezes, give them a way to earn one back. First thought: watch a short motivational video (YouTube or similar). Just a thought for now; the mechanism is open.
+
+Open questions:
+- What earns it: a video, a bonus effort (e.g. an extra check-in or a double session), a milestone (every 7 days kept), a partner vouching for you? It should cost something, or freezes stop meaning anything.
+- Caps: how many can be earned per pact or round, and does it go above `freezes_allowed`? The freeze cap trigger and the `create_pact` allowance in SQL would need to know about it.
+- A watched video can't really be verified (player events are easy to fake). Is the honour system fine here?
+- Can an earned freeze be given to a partner like any other?
 
 ### Count Explore visits
 Added 2026-12-04 · `shipped` (with announcements, the Announce page in admin)
