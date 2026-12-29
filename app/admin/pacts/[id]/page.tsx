@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Avatar } from "@/components/avatar";
-import { Chain } from "@/components/chain";
+import { StraightLanes } from "@/components/lanes";
 import { getPactDetail } from "@/lib/admin";
 import { dateOnly, dateTime } from "@/lib/admin-format";
 import { formatDay } from "@/lib/dates";
+import { goodDaysText } from "@/lib/good-days";
+import { buildLanes } from "@/lib/lanes";
 import { BackLink, Badge, Card, Fact, Skeleton, StatusBadge } from "../../ui";
 
 export const metadata = { title: "Pact" };
@@ -24,7 +26,8 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
   if (!data) notFound();
   const { row, bundle: b, creator, roster, recent, rounds, tz } = data;
   const p = b.pact;
-  const unit = p.cadence === "daily" ? "day" : "week";
+  const g = b.goodDays;
+  const lanes = buildLanes({ pact: p, goodDays: g, members: b.members, me: creator.id, today: b.today, light: true });
 
   return (
     <>
@@ -45,13 +48,14 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
       <div className="flex flex-wrap items-start gap-4">
         <Card className="min-w-0 flex-[2_1_420px]">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[18px] font-bold">The chain</h2>
+            <h2 className="text-[18px] font-bold">Good days</h2>
             <span className="tnum text-[14px] text-ink-2">
-              {b.state.streak} {b.state.streak === 1 ? unit : `${unit}s`} now · best {b.state.best} · {b.state.completion.done} of {b.state.completion.total} kept
+              {goodDaysText(g.between)} between them · {g.possible.total} each at most
             </span>
           </div>
           <div className="mt-4" data-color={p.color}>
-            <Chain periods={b.state.periods} perRow={p.cadence === "daily" ? 10 : 8} tone="onLight" fluid />
+            <StraightLanes model={lanes} pactId={p.id} />
+            {lanes.hidden > 0 && <p className="mt-2 text-[14px] text-ink-2">and {lanes.hidden} more</p>}
           </div>
         </Card>
 
@@ -64,10 +68,9 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
             </Fact>
             <Fact label="Created">{dateOnly(p.created_at, tz)}</Fact>
             <Fact label="Runs">
-              {formatDay(p.start_date)} to {formatDay(b.state.endDate)}
+              {formatDay(p.start_date)} to {formatDay(g.endDate)}
             </Fact>
             <Fact label="Timezone">{p.timezone}</Fact>
-            <Fact label="Freezes used">{row.freezes}</Fact>
             <Fact label="Round">{p.round}</Fact>
             <Fact label="Invite code">
               <span className="tnum select-all font-mono text-[14px]">{p.invite_code}</span>
@@ -89,6 +92,7 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
               <Link href={`/admin/people/${m.user_id}`} className="flex min-w-0 items-center gap-2.5 font-semibold hover:text-blue">
                 <Avatar id={m.user_id} name={m.name} src={m.avatar_url} size={32} />
                 <span className="truncate">{m.name}</span>
+                <span className="tnum shrink-0 text-[13px] font-medium text-ink-2">{goodDaysText(g.people[m.user_id]?.good ?? 0)}</span>
                 {!m.devices && <span className="shrink-0 text-[13px] font-medium text-ink-2">no push</span>}
               </Link>
               <Badge tone={m.today.tone}>{m.today.text}</Badge>
@@ -108,7 +112,6 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
                       {" "}
                       · for {formatDay(c.day)}
                       {c.value !== null && p.unit ? ` · ${c.value} ${p.unit}` : ""}
-                      {c.madeUp ? " · made up" : ""}
                     </span>
                   </span>
                   <span className="tnum text-[13px] text-ink-2">{dateTime(c.at, tz)}</span>

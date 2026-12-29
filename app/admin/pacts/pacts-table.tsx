@@ -9,7 +9,7 @@ const FILTERS: { id: string; label: string; keep: (r: PactRow) => boolean }[] = 
   { id: "all", label: "All", keep: () => true },
   { id: "live", label: "Live", keep: (r) => !(["upcoming", "finished"] as PactStatus[]).includes(r.status) },
   { id: "late", label: "Yesterday open", keep: (r) => r.status === "late" },
-  { id: "broken", label: "Chain broke", keep: (r) => r.status === "broken" },
+  { id: "quiet", label: "Gone quiet", keep: (r) => r.status === "quiet" },
   { id: "upcoming", label: "Starting soon", keep: (r) => r.status === "upcoming" },
   { id: "finished", label: "Finished", keep: (r) => r.status === "finished" },
   { id: "break", label: "Break a habit", keep: (r) => r.kind === "break" },
@@ -42,8 +42,7 @@ export function PactsTable({ rows }: { rows: PactRow[] }) {
                 <th className={th}>Schedule</th>
                 <th className={th}>People</th>
                 <th className={th}>Progress</th>
-                <th className={th}>Chain</th>
-                <th className={th}>Freezes used</th>
+                <th className={th}>Good days</th>
                 <th className={th}>Status</th>
               </tr>
             </thead>
@@ -60,8 +59,7 @@ export function PactsTable({ rows }: { rows: PactRow[] }) {
                   <td className={`${td} text-ink-2`}>{k.schedule}</td>
                   <td className={`${td} tnum`}>{k.members}</td>
                   <td className={`${td} tnum`}>{k.progress}</td>
-                  <td className={`${td} tnum font-bold`}>{k.status === "upcoming" ? "–" : `${k.streak} ${k.unit}`}</td>
-                  <td className={`${td} tnum`}>{k.freezes}</td>
+                  <td className={`${td} tnum font-bold`}>{k.status === "upcoming" ? "–" : k.good}</td>
                   <td className={td}>
                     <StatusBadge status={k.status} />
                   </td>

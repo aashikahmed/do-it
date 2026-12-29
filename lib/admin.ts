@@ -8,6 +8,7 @@ import { isAdminEmail } from "./admin-access";
 import { fetchAll, loadBundles, type Member, type PactBundle, type PactColor } from "./data";
 import { addDays, formatDay, todayIn } from "./dates";
 import { ideaById } from "./explore/catalog";
+import { dayKind, yesterdayOpen } from "./good-days";
 import { cadenceText, pactName, progressText } from "./view";
 
 /**
@@ -45,27 +46,21 @@ async function listAllUsers(admin: SupabaseClient): Promise<User[]> {
   }
 }
 
-export type PactStatus = "upcoming" | "in" | "waiting" | "late" | "broken" | "finished";
+export type PactStatus = "upcoming" | "in" | "waiting" | "late" | "quiet" | "finished";
 
-export const STATUS_TEXT: Record<PactStatus, string> = {
-  upcoming: "Starting soon",
-  in: "Everyone's in",
-  waiting: "In progress",
-  late: "Yesterday open",
-  broken: "Chain broke",
-  finished: "Finished",
-};
+/** still worth asking about yesterday: open, and they haven't gone quiet */
+const owesYesterday = (b: PactBundle, userId: string) => yesterdayOpen(b.goodDays, userId) && !b.goodDays.people[userId]?.quietSince;
 
-/** Where a pact stands right now, from the streak engine's state. */
+/** Where a pact stands right now. quiet: everyone who started has stopped logging. */
 export function pactStatus(b: PactBundle): PactStatus {
-  const s = b.state;
-  if (s.phase === "upcoming") return "upcoming";
-  if (s.late) return "late";
-  if (s.phase === "ended") return "finished";
-  const prev = s.current ? s.periods[s.current.index - 1] : undefined;
-  if (s.current?.status === "done") return "in";
-  if (prev?.status === "missed") return "broken";
-  return "waiting";
+  const g = b.goodDays;
+  if (g.phase === "upcoming") return "upcoming";
+  if (b.members.some((m) => owesYesterday(b, m.user_id))) return "late";
+  if (g.phase === "ended") return "finished";
+  const started = b.members.filter((m) => g.people[m.user_id]?.started);
+  if (started.length && started.every((m) => g.people[m.user_id].quietSince)) return "quiet";
+  const isIn = (u: string) => (g.cadence === "weekly" ? g.people[u]?.week?.pace === "met" : dayKind(g, u, b.today) !== "today");
+  return started.length && started.every((m) => isIn(m.user_id)) ? "in" : "waiting";
 }
 
 const base = cache(async () => {
@@ -103,9 +98,8 @@ export interface PactRow {
   schedule: string;
   progress: string;
   members: number;
-  streak: number;
-  unit: string;
-  freezes: string;
+  /** everyone's good days together */
+  good: number;
   status: PactStatus;
   round: number;
   createdAt: string;
@@ -123,9 +117,7 @@ function pactRow(b: PactBundle): PactRow {
     schedule: cadenceText(p),
     progress: progressText(b),
     members: b.members.length,
-    streak: b.state.streak,
-    unit: p.cadence === "daily" ? (b.state.streak === 1 ? "day" : "days") : b.state.streak === 1 ? "week" : "weeks",
-    freezes: `${b.state.freezesUsed} (${p.freezes_allowed} each)`,
+    good: b.goodDays.between,
     status: pactStatus(b),
     round: p.round,
     createdAt: p.created_at,
@@ -172,7 +164,7 @@ function peopleRows(b: Awaited<ReturnType<typeof base>>): PersonRow[] {
         joined: p.created_at,
         lastSignIn: u?.last_sign_in_at ?? null,
         pacts: ps.length,
-        livePacts: ps.filter((x) => x.state.phase === "active" && x.members.some((m) => m.user_id === p.id)).length,
+        livePacts: ps.filter((x) => x.goodDays.phase === "active" && x.members.some((m) => m.user_id === p.id)).length,
         checkins: checkinsOf.get(p.id)?.n ?? 0,
         lastCheckin: checkinsOf.get(p.id)?.last ?? null,
         devices: b.devices.get(p.id) ?? 0,
@@ -189,7 +181,7 @@ export async function getOverview() {
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const utcToday = todayIn("UTC", now);
-  const live = b.bundles.filter((x) => x.state.phase === "active");
+  const live = b.bundles.filter((x) => x.goodDays.phase === "active");
   const checkins = b.bundles.flatMap((x) => x.checkins.map((c) => ({ ...c, today: x.today })));
 
   const days = Array.from({ length: 30 }, (_, i) => addDays(utcToday, i - 29));
@@ -222,18 +214,18 @@ export async function getOverview() {
       { label: "Checked in at least once", n: everCheckedIn.size },
       { label: "Checked in this week", n: activeWeek.size },
     ],
-    topChains: live
-      .filter((x) => x.state.streak > 0)
-      .sort((x, y) => y.state.streak - x.state.streak)
+    mostGood: live
+      .filter((x) => x.goodDays.between > 0)
+      .sort((x, y) => y.goodDays.between - x.goodDays.between)
       .slice(0, 5)
       .map(pactRow),
     todayCounts: {
       in: statuses.filter((s) => s === "in").length,
       waiting: statuses.filter((s) => s === "waiting").length,
       late: statuses.filter((s) => s === "late").length,
-      owingYesterday: live.reduce((n, x) => n + (x.state.late?.owing.length ?? 0), 0),
-      broken: statuses.filter((s) => s === "broken").length,
-      freezesWeek: b.bundles.reduce((n, x) => n + x.freezes.filter((f) => f.period_start >= addDays(x.today, -7)).length, 0),
+      quiet: statuses.filter((s) => s === "quiet").length,
+      owingYesterday: live.reduce((n, x) => n + x.members.filter((m) => owesYesterday(x, m.user_id)).length, 0),
+      peopleQuiet: live.reduce((n, x) => n + x.members.filter((m) => x.goodDays.people[m.user_id]?.quietSince).length, 0),
     },
   };
 }
@@ -258,7 +250,7 @@ export async function getPerson(id: string) {
     .flatMap((x) => x.checkins.filter((c) => c.user_id === id))
     .sort((a, c) => c.created_at.localeCompare(a.created_at))
     .slice(0, 15)
-    .map((c) => ({ id: c.id, pact: pactNames.get(c.pact_id) ?? "", day: c.day, at: c.created_at, madeUp: c.made_up }));
+    .map((c) => ({ id: c.id, pact: pactNames.get(c.pact_id) ?? "", day: c.day, at: c.created_at }));
   return {
     tz: await viewerTz(me.userId),
     now: Date.now(),
@@ -274,7 +266,7 @@ export async function getPerson(id: string) {
 export async function getPacts() {
   await requireAdmin();
   const b = await base();
-  const order: Record<PactStatus, number> = { late: 0, broken: 1, waiting: 2, in: 3, upcoming: 4, finished: 5 };
+  const order: Record<PactStatus, number> = { late: 0, waiting: 1, in: 2, quiet: 3, upcoming: 4, finished: 5 };
   return b.bundles.map(pactRow).sort((x, y) => order[x.status] - order[y.status] || y.createdAt.localeCompare(x.createdAt));
 }
 
@@ -294,7 +286,7 @@ export async function getPactDetail(id: string) {
     recent: [...x.checkins]
       .sort((a, c) => c.created_at.localeCompare(a.created_at))
       .slice(0, 20)
-      .map((c) => ({ id: c.id, who: b.nameOf.get(c.user_id) ?? "Someone", day: c.day, at: c.created_at, value: c.value, madeUp: c.made_up })),
+      .map((c) => ({ id: c.id, who: b.nameOf.get(c.user_id) ?? "Someone", day: c.day, at: c.created_at, value: c.value })),
     rounds,
   };
 }
@@ -303,33 +295,26 @@ export type Tone = "ok" | "wait" | "risk" | "off" | "done";
 
 /** One member's state today, worded for the admin roster. */
 function memberToday(b: PactBundle, m: Member): { text: string; tone: Tone } {
-  const s = b.state;
+  const g = b.goodDays;
+  const p = g.people[m.user_id];
   const brk = b.pact.kind === "break";
   if (m.left_on) return { text: `Left ${formatDay(m.left_on)}`, tone: "off" };
-  if (s.phase === "upcoming") return { text: "Not started", tone: "off" };
-  if (s.late?.owing.includes(m.user_id)) return { text: brk ? "Hasn't answered for yesterday" : "Owes yesterday", tone: "risk" };
-  if (s.phase === "ended") return { text: "Finished", tone: "done" };
-  const cur = s.current;
-  if (!cur) return { text: "", tone: "off" };
-  if (!cur.required.includes(m.user_id)) {
-    const paused = b.state.paused[m.user_id];
-    if (paused) return { text: paused.why === "out" ? "Paused, out of freezes" : "Paused, quiet", tone: "off" };
-    if (!b.state.countsFrom[m.user_id]) return { text: "Hasn't started", tone: "off" };
-    return { text: b.pact.cadence === "daily" ? "Counts from tomorrow" : "Counts from next week", tone: "off" };
-  }
-  if (brk && (cur.slips[m.user_id] ?? 0) > 0) return { text: "Gave in", tone: "risk" };
-  if (b.pact.cadence === "weekly") {
-    const n = cur.counts[m.user_id] ?? 0;
-    return { text: `${n} of ${s.need} this week`, tone: n >= s.need ? "ok" : "wait" };
-  }
-  const done = b.checkins.some((c) => c.user_id === m.user_id && c.day === b.today);
-  if (done) return { text: brk ? "Stayed off it" : "Checked in", tone: "ok" };
+  if (g.phase === "upcoming") return { text: "Not started", tone: "off" };
+  if (owesYesterday(b, m.user_id)) return { text: brk ? "Hasn't answered for yesterday" : "Yesterday open", tone: "risk" };
+  if (g.phase === "ended") return { text: "Finished", tone: "done" };
+  if (!p?.started) return { text: "Hasn't started", tone: "off" };
+  if (p.quietSince) return { text: `Quiet since ${formatDay(p.quietSince)}`, tone: "off" };
+  const today = dayKind(g, m.user_id, b.today);
+  if (today === "bad") return { text: "Gave in", tone: "risk" };
+  if (p.week) return { text: `${p.week.count} of ${p.week.target} this week`, tone: p.week.pace === "met" ? "ok" : "wait" };
+  if (today === "off") return { text: "Day off", tone: "off" };
+  if (today === "good") return { text: brk ? "Stayed off it" : "Checked in", tone: "ok" };
   return { text: brk ? "Not answered yet" : "Not yet", tone: "wait" };
 }
 
 // ---------- activity ----------
 
-export type EventKind = "checkin" | "makeup" | "miss" | "freeze" | "nudge" | "heart" | "join" | "leave" | "pact" | "round" | "signup";
+export type EventKind = "checkin" | "miss" | "nudge" | "heart" | "join" | "leave" | "pact" | "round" | "signup";
 
 export interface ActivityEvent {
   key: string;
@@ -344,18 +329,15 @@ export async function getActivity() {
   const me = await requireAdmin();
   const b = await base();
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const [misses, freezes, nudges] = await Promise.all([
+  const [misses, nudges] = await Promise.all([
     fetchAll<{ pact_id: string; user_id: string; day: string; created_at: string }>(() =>
       b.admin.from("misses").select("pact_id,user_id,day,created_at").gte("created_at", since).order("created_at", { ascending: false }).order("user_id"),
-    ),
-    fetchAll<{ pact_id: string; period_start: string; used_by: string | null; paid_by: string | null; covers: string | null; created_at: string }>(() =>
-      b.admin.from("freezes").select("pact_id,period_start,used_by,paid_by,covers,created_at").gte("created_at", since).order("created_at", { ascending: false }).order("pact_id"),
     ),
     fetchAll<{ id: string; pact_id: string; from_user: string; to_user: string; created_at: string }>(() =>
       b.admin.from("nudges").select("id,pact_id,from_user,to_user,created_at").gte("created_at", since).order("created_at", { ascending: false }).order("id"),
     ),
   ]);
-  for (const r of [misses, freezes, nudges]) if (r.error) throw new Error(r.error.message);
+  for (const r of [misses, nudges]) if (r.error) throw new Error(r.error.message);
 
   const pacts = new Map(b.bundles.map((x) => [x.pact.id, x]));
   const label = (id: string) => {
@@ -363,16 +345,15 @@ export async function getActivity() {
     return x ? `${x.pact.emoji} ${pactName(x.pact) || "Untitled"}` : "A deleted pact";
   };
   const who = (id: string | null) => (id ? (b.nameOf.get(id) ?? "Someone") : "Someone");
-  const unitOf = (id: string) => (pacts.get(id)?.pact.cadence === "weekly" ? "week" : "day");
   const ev: ActivityEvent[] = [];
 
   for (const x of b.bundles) {
     const brk = x.pact.kind === "break";
     for (const c of x.checkins) {
       if (c.created_at < since) continue;
-      const what = c.made_up ? `made up ${formatDay(c.day)}` : brk ? "stayed off it" : "checked in";
+      const what = c.made_up ? `logged ${formatDay(c.day)}` : brk ? "stayed off it" : "checked in";
       const value = c.value !== null && x.pact.unit ? ` · ${c.value} ${x.pact.unit}` : "";
-      ev.push({ key: `c${c.id}`, kind: c.made_up ? "makeup" : "checkin", at: c.created_at, text: `${who(c.user_id)} ${what}${value}`, pactId: x.pact.id, pact: label(x.pact.id) });
+      ev.push({ key: `c${c.id}`, kind: "checkin", at: c.created_at, text: `${who(c.user_id)} ${what}${value}`, pactId: x.pact.id, pact: label(x.pact.id) });
     }
     for (const h of x.hearts) {
       if (h.created_at < since) continue;
@@ -407,22 +388,10 @@ export async function getActivity() {
       key: `m${m.pact_id}${m.user_id}${m.day}`,
       kind: "miss",
       at: m.created_at,
-      text: brk ? `${who(m.user_id)} gave in (${formatDay(m.day)})` : `${who(m.user_id)} called ${formatDay(m.day)} a miss`,
+      text: brk ? `${who(m.user_id)} gave in (${formatDay(m.day)})` : `${who(m.user_id)} said they didn't do ${formatDay(m.day)}`,
       pactId: m.pact_id,
       pact: label(m.pact_id),
     });
-  }
-  for (const f of freezes.data) {
-    const what = `the ${unitOf(f.pact_id)} of ${formatDay(f.period_start)}`;
-    const text =
-      f.covers && f.paid_by && f.paid_by !== f.covers
-        ? `${who(f.paid_by)} gave ${who(f.covers)} a freeze for ${what}`
-        : f.covers && !f.used_by
-          ? `${who(f.covers)}'s freeze covered ${what} automatically`
-          : f.covers && f.covers !== f.used_by
-          ? `${who(f.used_by)} used ${who(f.covers)}'s freeze for ${what}`
-          : `${who(f.used_by)} froze ${what}`;
-    ev.push({ key: `f${f.pact_id}${f.period_start}${f.covers ?? ""}`, kind: "freeze", at: f.created_at, text: text, pactId: f.pact_id, pact: label(f.pact_id) });
   }
   for (const n of nudges.data) {
     ev.push({ key: `n${n.id}`, kind: "nudge", at: n.created_at, text: `${who(n.from_user)} nudged ${who(n.to_user)}`, pactId: n.pact_id, pact: label(n.pact_id) });
@@ -467,7 +436,7 @@ export async function getHealth() {
   for (const r of lastDay) for (const [k, v] of Object.entries(r.sent ?? {})) sentByKind[k] = (sentByKind[k] ?? 0) + Number(v);
 
   const pushUsers = new Set(b.subs.map((s) => s.user_id));
-  const inLivePact = new Set(b.bundles.filter((x) => x.state.phase !== "ended").flatMap((x) => x.members.map((m) => m.user_id)));
+  const inLivePact = new Set(b.bundles.filter((x) => x.goodDays.phase !== "ended").flatMap((x) => x.members.map((m) => m.user_id)));
   const hs = handoffs.data ?? [];
 
   return {
