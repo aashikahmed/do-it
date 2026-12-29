@@ -11,6 +11,21 @@ Ideas, deferred work and half-formed thoughts, kept for later. Nothing here is a
 
 ## Ideas
 
+### Good days instead of freezes
+Added 2026-12-29 · `shaping` · high priority
+
+Freezes add a behaviour of their own: once a week is lost, nothing rewards stopping, so people carry on until the next one. Drop freezes, pauses and the shared streak, and count good days that only add up, for build and break pacts. Three proposals, each ending in open decisions:
+- Good days, no freezes: https://claude.ai/artifact/Nr31xHoPJUXgkagurbQPzd
+- Tiles and badges (green or red tiles, badges on their own shelf): https://claude.ai/artifact/6YuR8JjSmKuAwXnUWrGSsK
+- Keep going (a new round adds to the last one instead of starting from zero): https://claude.ai/artifact/5BhPC19tDebDHR4gUoKf6r
+
+Decided (2026-12-29):
+- The streak goes completely, current and best. Good days are the only number, in the Progress tab too.
+- Day tiles are green or red only. A day a weekly break pact allows is red as well.
+- Someone taps to keep a pact going (it doesn't continue by itself), offered from three days before the end.
+
+If it goes ahead, it replaces "Earn back a freeze", answers "Slack and coming back", and changes "I'm away" and "Spotters".
+
 ### Quests: turn a big goal into pacts
 Added 2026-11-28, named 2026-11-29 · `shaping` · high priority
 
