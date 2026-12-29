@@ -1,6 +1,6 @@
 import type { Member, PactBundle } from "./data";
 import { formatDay, diffDays, type Day } from "./dates";
-import { dayKind, goodDaysText, yesterdayOpen, type GoodDays } from "./good-days";
+import { dayKind, goodDaysText, yesterdayOpen, type GoodDays, type PersonWeek } from "./good-days";
 import { unitFor } from "./measure";
 import { limitOn, type Cadence, type Kind } from "./streak";
 import { weekEndsText, weekNote } from "./week";
@@ -99,6 +99,9 @@ type ScheduleBits = {
   rest_days?: number;
   limit_step?: number | null;
 };
+
+/** "4 of 5 this week", or "6 days this week" past the target */
+export const weekCount = (w: Pick<PersonWeek, "count" | "target">) => (w.count > w.target ? `${w.count} days this week` : `${w.count} of ${w.target} this week`);
 
 /** The days a break pact allows each week ("some days a week"). */
 export function allowedDays(p: { times_per_week: number }) {

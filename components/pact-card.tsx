@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { PactBundle } from "@/lib/data";
-import { answerOn, betweenText, didTheirPart, needsMe, progressText, statusLine } from "@/lib/view";
+import { answerOn, betweenText, didTheirPart, needsMe, progressText, statusLine, weekCount } from "@/lib/view";
 import { Avatar } from "./avatar";
 import { buildLanes } from "@/lib/lanes";
-import { buildTokens } from "@/lib/tokens";
+import { buildBadges } from "@/lib/badges";
+import { buildTiles } from "@/lib/tiles";
 import { StraightLanes } from "./lanes";
-import { TokenStrip } from "./tokens";
+import { TileWeek } from "./tiles";
 import { WeekSquares } from "./week-strip";
 import { weekDays } from "@/lib/week";
 
@@ -20,7 +21,10 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
   const lanes = isBreak ? null : buildLanes({ pact: b.pact, goodDays: g, members: b.members, me, today: b.today, light: ended });
   // weekly build pacts: your week, day by day, so it's clear where it ends
   const week = !isBreak ? weekDays(g, me) : null;
-  const tokens = isBreak ? buildTokens({ pact: b.pact, phase: g.phase, userId: me, checkins: b.checkins, misses: b.misses, today: b.today }) : null;
+
+  // "4 of 5 this week", unless the line at the bottom of the card says it already
+  const mineWeek = g.people[me]?.week;
+  const pace = mineWeek && !line.text.startsWith(weekCount(mineWeek)) ? weekCount(mineWeek) : undefined;
 
   return (
     <Link
@@ -52,7 +56,11 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
 
       {g.phase !== "upcoming" && (
         <div className="mt-4">
-          {tokens ? <TokenStrip model={tokens} pactId={b.pact.id} light={ended} /> : lanes && <StraightLanes model={lanes} pactId={b.pact.id} />}
+          {isBreak ? (
+            <TileWeek model={buildTiles(g, me)} badges={buildBadges(b.pact, g, me)} pactId={b.pact.id} pace={pace} ended={ended} />
+          ) : (
+            lanes && <StraightLanes model={lanes} pactId={b.pact.id} />
+          )}
         </div>
       )}
       {week && (
