@@ -116,6 +116,11 @@ Added 2026-11-26 · `idea`
 Open questions:
 - Which iOS version is the reporter on, and did they type anything before it happened?
 
+### Pact pages redraw with reduced motion on
+Added 2026-12-29 · `ready`
+
+With reduced motion on, loading a pact logs "Hydration failed" in the lanes and the token calendar, and React redraws the page. It ends up looking right. `components/use-run.ts` returns the start of the run on the server and the end state in the browser's first render; the first render has to match the server's. Older than good days.
+
 ### Remove the saved-copy cleanup
 Added 2026-11-26 · `idea`
 
