@@ -1,110 +1,193 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PactBundle } from "./data";
-import { addDays, type Day } from "./dates";
-import { computePactState, type Cadence } from "./streak";
-import { breakTitle, chainCountsText, inviteText, isStarting, lateOutcome, missOutcome, othersRiskingChain, pactName, pausingSoon, progressText, statusLine } from "./view";
+import { addDays } from "./dates";
+import { goodDaysState } from "./good-days";
+import { betweenText, breakTitle, didTheirPart, inviteText, needsMe, owesYesterdayAnswer, pactName, progressText, statusLine, yesterdayAsk } from "./view";
+
+// week.ts has its own tests: here it only matters that its note is used, and what's said around it
+vi.mock("./week", async (original) => ({
+  ...(await original<typeof import("./week")>()),
+  weekNote: (g: PactBundle["goodDays"], u: string) => (g.people[u].week?.pace === "met" ? null : `${g.people[u].week?.togo} to go.`),
+}));
 
 const A = "a";
 const B = "b";
+const C = "c";
+const NAMES: Record<string, string> = { [A]: "Aashik", [B]: "Sam Lee", [C]: "Jo" };
+const START = "2026-11-01"; // a Sunday
+/** the nth day of the pact, 1-based */
+const d = (n: number) => addDays(START, n - 1);
+const days = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-/** a pact A started on `start`, with B joining today (counts from the next period, as join_pact sets it) */
-function bundle(opts: { cadence: Cadence; start: Day; days: number; today: Day; bJoinedOn: Day; bCheckedIn?: boolean }): PactBundle {
-  const pact = {
-    id: "p",
-    title: "Run",
-    emoji: "🏃",
-    kind: "build" as const,
-    cadence: opts.cadence,
-    times_per_week: opts.cadence === "daily" ? 7 : 3,
-    duration_days: opts.days,
-    start_date: opts.start,
-    freezes_allowed: 1,
-    round: 1,
-  };
-  const members = [
-    { user_id: A, name: "Aashik", joined_on: opts.start, joined_at: `${opts.start}T09:00:00Z`, left_on: null, avatar_url: null },
-    { user_id: B, name: "Sam Lee", joined_on: opts.bJoinedOn, joined_at: `${opts.today}T09:00:00Z`, left_on: null, avatar_url: null },
-  ];
-  const checkin = (user_id: string, day: Day) => ({ id: `${user_id}${day}`, pact_id: "p", user_id, day, value: null, note: null, feel: null, made_up: false, created_at: "" });
-  // A kept every day so far, so nothing is waiting to be made up
-  const checkins = [];
-  for (let d = opts.start; d < opts.today; d = addDays(d, 1)) checkins.push(checkin(A, d));
-  if (opts.bCheckedIn) checkins.push(checkin(B, opts.today));
-  return {
-    pact,
-    members,
-    allMembers: members,
-    checkins,
-    freezes: [],
-    nudges: [],
-    misses: [],
-    changes: [],
-    hearts: [],
-    canAnswerToday: true,
-    state: computePactState(pact, members, checkins, [], opts.today),
-    today: opts.today,
-    yesterday: addDays(opts.today, -1),
-  } as unknown as PactBundle;
+type Opts = {
+  /** good days logged, by person: whoever is listed is in the pact */
+  did: Record<string, number[]>;
+  /** "I gave in", by person */
+  gave?: Record<string, number[]>;
+  joined?: Record<string, number>;
+  left?: Record<string, number>;
+  pact?: Record<string, unknown>;
+};
+
+/** the pact as its members see it on day `today` */
+function on(today: number, { did, gave = {}, joined = {}, left = {}, pact: rules = {} }: Opts): PactBundle {
+  const pact = { id: "p", title: "Run", emoji: "🏃", kind: "build", cadence: "daily", times_per_week: 7, duration_days: 30, start_date: START, measure: "none", target: null, limit_step: null, rest_days: 0, round: 1, ...rules };
+  const allMembers = Object.keys(did).map((u) => ({ user_id: u, name: NAMES[u], joined_on: d(joined[u] ?? 1), joined_at: `${START}T09:00:00Z`, left_on: left[u] ? d(left[u]) : null, avatar_url: null }));
+  const rows = (x: Record<string, number[]>) => Object.entries(x).flatMap(([user_id, ns]) => ns.map((n) => ({ user_id, day: d(n), value: null })));
+  const input = { pact, members: allMembers, checkins: rows(did), misses: rows(gave), today: d(today) };
+  return { ...input, allMembers, members: allMembers.filter((m) => !m.left_on), yesterday: d(today - 1), goodDays: goodDaysState(input as never) } as unknown as PactBundle;
 }
+const weekly = { cadence: "weekly", times_per_week: 3, duration_days: 28 };
+const quit = { kind: "break", title: "No soda", subject: "Soda" };
+const line = (b: PactBundle, me = A) => statusLine(b, me).text;
 
-describe("joining mid-pact", () => {
-  const daily = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-10", bJoinedOn: "2026-11-11" });
-
-  it("is starting until the chain counts them, the creator isn't", () => {
-    expect(isStarting(daily, B)).toBe(true);
-    expect(isStarting(daily, A)).toBe(false);
-    const later = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-11", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(isStarting(later, B)).toBe(false);
-    // joined but never checked in: still not counted
-    const quiet = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-11", bJoinedOn: "2026-11-11" });
-    expect(isStarting(quiet, B)).toBe(true);
+describe("daily build pacts", () => {
+  it("on your own", () => {
+    expect(statusLine(on(1, { did: { a: [] } }), A)).toEqual({ text: "Your turn today", tone: "act" });
+    expect(statusLine(on(2, { did: { a: [1, 2] } }), A)).toEqual({ text: "Done. Invite someone to join you.", tone: "done" });
   });
 
-  it("isn't starting before the pact starts", () => {
-    const upcoming = bundle({ cadence: "daily", start: "2026-11-12", days: 30, today: "2026-11-10", bJoinedOn: "2026-11-10" });
-    expect(isStarting(upcoming, B)).toBe(false);
+  it("with other people", () => {
+    expect(line(on(1, { did: { a: [], b: [] } }))).toBe("Nobody's in yet. Go first.");
+    expect(line(on(1, { did: { a: [], b: [1] } }))).toBe("Sam did it. Your turn.");
+    expect(line(on(2, { did: { a: [1], b: [1, 2] } }))).toBe("Sam did it. Your turn.");
+    expect(statusLine(on(2, { did: { a: [1, 2], b: [1] } }), A)).toEqual({ text: "Done for today. Sam is still to go.", tone: "wait" });
+    expect(line(on(2, { did: { a: [1, 2], b: [1], c: [1] } }))).toBe("Done for today. Sam and Jo are still to go.");
+    expect(line(on(2, { did: { a: [1, 2], b: [1, 2] } }))).toBe("Everyone's in today");
   });
 
-  it("says when the chain counts them", () => {
-    expect(chainCountsText(daily, B, "them")).toBe("The chain starts counting them after their first check-in");
-    const dailyIn = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-10", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(chainCountsText(dailyIn, B, "them")).toBe("The chain counts them from tomorrow");
-    // weekly pact started on a Wednesday: joining on a Tuesday counts from tomorrow, on a Friday from Wednesday
-    const tue = bundle({ cadence: "weekly", start: "2026-11-04", days: 28, today: "2026-11-10", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(chainCountsText(tue, B, "you")).toBe("The chain counts you from tomorrow");
-    const fri = bundle({ cadence: "weekly", start: "2026-11-04", days: 28, today: "2026-11-06", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(isStarting(fri, B)).toBe(true);
-    expect(chainCountsText(fri, B, "you")).toBe("The chain counts you from Wednesday");
+  it("offers yesterday without making it something to do", () => {
+    const open = on(4, { did: { a: [1, 2] } });
+    expect(yesterdayAsk(open, A)).toBe(true);
+    expect(line(open)).toBe("Your turn today. You can still log yesterday.");
+    const done = on(4, { did: { a: [1, 2, 4], b: [1, 2, 3, 4] } });
+    expect(line(done)).toBe("Everyone's in today. You can still log yesterday.");
+    expect(needsMe(done, A)).toBe(false);
+    expect(line(on(4, { did: { a: [1, 2, 4] } }))).toBe("Done for today. You can still log yesterday.");
   });
 
-  it("is honest when the round ends before the chain can count them", () => {
-    const lastDay = bundle({ cadence: "daily", start: "2026-11-01", days: 10, today: "2026-11-10", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(isStarting(lastDay, B)).toBe(true);
-    expect(chainCountsText(lastDay, B, "them")).toBe("This round ends before the chain counts them");
+  it("welcomes someone who joins later, and they can start right away", () => {
+    const b = on(10, { did: { a: days(1, 9), b: [] }, joined: { b: 11 } });
+    expect(statusLine(b, B)).toEqual({ text: "You're in. Check in for your first good day.", tone: "act" });
+    expect(needsMe(b, B)).toBe(true);
+    expect(line(b, A)).toBe("Nobody's in yet. Go first.");
   });
 
-  it("tells the new member they're in and can check in now", () => {
-    expect(statusLine(daily, B)).toEqual({ text: "You're in. Check in today. The chain starts counting you after your first check-in.", tone: "info" });
-    const fri = bundle({ cadence: "weekly", start: "2026-11-04", days: 28, today: "2026-11-06", bJoinedOn: "2026-11-11" });
-    expect(statusLine(fri, B).text).toBe("You're in. Log your days this week. The chain starts counting you after your first check-in.");
-  });
-
-  it("tells the others the chain is safe while someone hasn't started", () => {
-    const aDone = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-12", bJoinedOn: "2026-11-11" });
-    aDone.checkins.push({ id: "x", pact_id: "p", user_id: A, day: "2026-11-12", value: null, note: null, feel: null, made_up: false, created_at: "" } as never);
-    aDone.state = computePactState(aDone.pact, aDone.members, aDone.checkins, [], "2026-11-12");
-    expect(aDone.state.current?.status).toBe("done");
-    expect(statusLine(aDone, A).text).toBe("Done for today. Sam hasn't started yet.");
-  });
-
-  it("doesn't change the creator's line: a new member doesn't hold up today's link", () => {
-    expect(statusLine(daily, A).text).toBe("Nobody's in yet. Go first.");
-    const checkedIn = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-10", bJoinedOn: "2026-11-11", bCheckedIn: true });
-    expect(checkedIn.state.current?.required).toEqual([A]);
-    expect(statusLine(checkedIn, A).text).toBe("Sam did it. Your turn.");
+  it("says who hasn't started or has gone quiet, and waits on neither", () => {
+    expect(statusLine(on(5, { did: { a: days(1, 5), b: [] } }), A)).toEqual({ text: "Done for today. Sam hasn't started yet.", tone: "done" });
+    // nothing since day 3, a Tuesday
+    expect(line(on(7, { did: { a: days(1, 7), b: [1, 2, 3] } }))).toBe("Done for today. Sam has been quiet since Wednesday.");
+    expect(line(on(20, { did: { a: days(1, 20), b: [1, 2, 3] } }))).toBe("Done for today. Sam has been quiet since Nov 4.");
+    expect(line(on(7, { did: { a: days(1, 7), b: [1], c: [1, 2] } }))).toBe("Done for today. Sam and Jo have been quiet for a while.");
   });
 });
 
+describe("weekly build pacts", () => {
+  it("shows the pace until the target is met, and asks for nothing once today is logged", () => {
+    const open = on(3, { did: { a: [1] }, pact: weekly });
+    expect(statusLine(open, A)).toEqual({ text: "2 to go", tone: "act" });
+    expect(needsMe(open, A)).toBe(true);
+    const logged = on(3, { did: { a: [1, 3] }, pact: weekly });
+    expect(statusLine(logged, A)).toEqual({ text: "1 to go", tone: "info" });
+    expect(needsMe(logged, A)).toBe(false);
+  });
+
+  it("is only information once the target is out of reach", () => {
+    expect(statusLine(on(7, { did: { a: [1] }, pact: weekly }), A)).toEqual({ text: "2 to go", tone: "info" });
+  });
+
+  it("met: extra days still count, and others who can't make it aren't mentioned", () => {
+    const met = on(4, { did: { a: [1, 2, 3] }, pact: weekly });
+    expect(line(met)).toBe("Target met this week. More days still count.");
+    expect(needsMe(met, A)).toBe(false);
+    expect(didTheirPart(met, A)).toBe(true);
+    expect(line(on(4, { did: { a: [1, 2, 3], b: [1] }, pact: weekly }))).toBe("Target met this week. Sam is still to go.");
+    expect(line(on(7, { did: { a: [1, 2, 3], b: [1] }, pact: weekly }))).toBe("Target met this week");
+    expect(line(on(4, { did: { a: [1, 2, 3], b: [2, 3, 4] }, pact: weekly }))).toBe("Everyone met the target this week");
+  });
+
+  it("offers yesterday after a week that ended one short", () => {
+    expect(line(on(8, { did: { a: [1, 2] }, pact: weekly }))).toBe("3 to go. You can still log yesterday.");
+  });
+});
+
+describe("break pacts", () => {
+  it("ask about yesterday, never about today", () => {
+    const b = on(3, { did: { a: [1] }, pact: quit });
+    expect(statusLine(b, A)).toEqual({ text: "How did yesterday go?", tone: "act" });
+    expect([needsMe(b, A), owesYesterdayAnswer(b, A), yesterdayAsk(b, A)]).toEqual([true, true, false]);
+    expect(needsMe(on(3, { did: { a: [1, 2] }, pact: quit }), A)).toBe(false);
+  });
+
+  it("count the days they have, whatever came between", () => {
+    expect(line(on(1, { did: { a: [] }, pact: quit }))).toBe("A fresh start today");
+    expect(line(on(5, { did: { a: [1, 2, 4] }, gave: { a: [3] }, pact: quit }))).toBe("3 days without soda");
+    expect(line(on(2, { did: { a: [1] }, pact: { ...quit, measure: "count", target: 2 } }))).toBe("1 day within your limit");
+  });
+
+  it("after giving in today, what they have is still theirs", () => {
+    expect(line(on(4, { did: { a: [1, 2, 3] }, gave: { a: [4] }, pact: quit }))).toBe("Your 3 good days are still yours");
+    expect(line(on(2, { did: { a: [1] }, gave: { a: [2] }, pact: quit }))).toBe("Your good day is still yours");
+    expect(line(on(1, { did: { a: [] }, gave: { a: [1] }, pact: quit }))).toBe("Tomorrow is a new day");
+  });
+
+  it("weekly: the good days so far, never what's left to have", () => {
+    const five = { ...quit, ...weekly, times_per_week: 5 };
+    expect(line(on(5, { did: { a: [1, 2, 4] }, gave: { a: [3] }, pact: five }))).toBe("3 of 5 this week");
+    expect(line(on(6, { did: { a: days(1, 5) }, pact: five }))).toBe("Target met this week");
+  });
+
+  it("days off ask for nothing", () => {
+    // day 2 is a Monday
+    const b = on(2, { did: { a: [1] }, pact: { ...quit, rest_days: 1 << 1 } });
+    expect(line(b)).toBe("Day off today");
+  });
+});
+
+describe("before the start and after the end", () => {
+  it("upcoming", () => {
+    expect(statusLine(on(-1, { did: { a: [] } }), A)).toEqual({ text: "Invite someone before it starts", tone: "info" });
+    expect(line(on(0, { did: { a: [], b: [] } }))).toBe("Starts tomorrow with Sam");
+    expect(needsMe(on(0, { did: { a: [] } }), A)).toBe(false);
+  });
+
+  it("ended: good days out of the days there were, and the total in a group", () => {
+    const ten = { duration_days: 10 };
+    expect(line(on(15, { did: { a: days(1, 8) }, pact: ten }))).toBe("8 good days in 10");
+    expect(line(on(15, { did: { a: days(1, 8), b: [1, 2] }, pact: ten }))).toBe("8 good days in 10, and 10 between you");
+    expect(needsMe(on(15, { did: { a: days(1, 8) }, pact: ten }), A)).toBe(false);
+  });
+
+  it("the last day can still be logged the day after", () => {
+    const b = on(11, { did: { a: days(1, 9) }, pact: { duration_days: 10 } });
+    expect(yesterdayAsk(b, A)).toBe(true);
+    expect(line(b)).toBe("That was the last day. You can still log it.");
+    expect(needsMe(b, A)).toBe(false);
+  });
+});
+
+describe("progressText", () => {
+  it("daily, and later rounds", () => {
+    expect(progressText(on(18, { did: { a: [] } }))).toBe("Day 18 of 30");
+    expect(progressText(on(18, { did: { a: [] }, pact: { round: 2 } }))).toBe("Round 2, day 18 of 30");
+    expect(progressText(on(40, { did: { a: [] }, pact: { round: 2 } }))).toBe("Round 2 finished");
+    expect(progressText(on(0, { did: { a: [] } }))).toBe("Starts tomorrow");
+  });
+
+  it("weekly pacts name the week's end", () => {
+    // weeks run Sunday to Saturday
+    expect(progressText(on(9, { did: { a: [] }, pact: weekly }))).toBe("Week 2 of 4, ends Saturday");
+    expect(progressText(on(14, { did: { a: [] }, pact: weekly }))).toBe("Week 2 of 4, last day");
+  });
+});
+
+describe("betweenText", () => {
+  it("only in a group, people who left included", () => {
+    expect(betweenText(on(5, { did: { a: [1, 2] } }).goodDays)).toBe(null);
+    expect(betweenText(on(1, { did: { a: [], b: [] } }).goodDays)).toBe(null);
+    expect(betweenText(on(5, { did: { a: [1, 2], b: [1] }, left: { b: 3 } }).goodDays)).toBe("3 between you");
+  });
+});
 
 describe("breakTitle", () => {
   it("says No for none at all, Less otherwise", () => {
@@ -136,21 +219,21 @@ describe("pactName", () => {
 
 describe("inviteText", () => {
   it("quotes a build pact's name", () => {
-    expect(inviteText({ kind: "build", title: "Push-ups", emoji: "💪" })).toBe(`💪 Do "Push-ups" with me. Let's not break the chain.`);
+    expect(inviteText({ kind: "build", title: "Push-ups", emoji: "💪" })).toBe(`💪 Do "Push-ups" with me. Every good day counts.`);
   });
   it("says what a break pact gives up", () => {
     expect(inviteText({ kind: "break", title: "No soda", subject: "soda", emoji: "🥤", cadence: "daily", measure: "none" })).toBe(
-      "🥤 Give up soda with me. Let's not break the chain.",
+      "🥤 Give up soda with me. Every good day counts.",
     );
     expect(inviteText({ kind: "break", title: "Less coffee", subject: "coffee", emoji: "☕", cadence: "daily", measure: "count" })).toBe(
-      "☕ Cut down on coffee with me. Let's not break the chain.",
+      "☕ Cut down on coffee with me. Every good day counts.",
     );
     expect(inviteText({ kind: "break", title: "Less takeout", subject: "takeout", emoji: "🥡", cadence: "weekly", measure: "none" })).toBe(
-      "🥡 Cut down on takeout with me. Let's not break the chain.",
+      "🥡 Cut down on takeout with me. Every good day counts.",
     );
   });
   it("falls back to the title when a break pact has no subject", () => {
-    expect(inviteText({ kind: "break", title: "No soda", subject: null, emoji: "🥤" })).toBe(`🥤 Do "No soda" with me. Let's not break the chain.`);
+    expect(inviteText({ kind: "break", title: "No soda", subject: null, emoji: "🥤" })).toBe(`🥤 Do "No soda" with me. Every good day counts.`);
   });
   it("never leaves empty quotes", () => {
     const empty = [
@@ -161,102 +244,8 @@ describe("inviteText", () => {
     for (const p of empty) {
       const text = inviteText(p);
       expect(text).not.toContain('""');
-      expect(text).toBe("🔥 Join my pact. Let's not break the chain.");
+      expect(text).toBe("🔥 Join my pact. Every good day counts.");
     }
-    expect(inviteText({ title: "", emoji: "" })).toBe("Join my pact. Let's not break the chain.");
-  });
-});
-
-describe("paused after 3 quiet days", () => {
-  // B checked in Nov 1-6, then went quiet on the 7th, 8th and 9th. It's the 11th and A has checked in.
-  const b = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-11", bJoinedOn: "2026-11-01" });
-  const ci = (user_id: string, day: string) => ({ id: `${user_id}${day}`, pact_id: "p", user_id, day, value: null, note: null, feel: null, made_up: false, created_at: "" });
-  for (let d = "2026-11-01"; d <= "2026-11-06"; d = addDays(d, 1)) b.checkins.push(ci(B, d) as never);
-  b.checkins.push(ci(A, "2026-11-11") as never);
-  b.state = computePactState({ ...b.pact, freezes_allowed: 3 }, b.members, b.checkins, [], "2026-11-11");
-
-  it("is paused from the 10th, and the others see it", () => {
-    expect(b.state.paused[B]).toEqual({ since: "2026-11-10", why: "quiet" });
-    expect(statusLine(b, B)).toEqual({ text: "You're paused after 3 quiet days. Check in to jump back in.", tone: "info" });
-    expect(statusLine(b, A).text).toBe("Done for today. Sam is paused.");
-    expect(chainCountsText(b, B, "them")).toBe("The chain counts them again from their next check-in");
-  });
-
-  it("says what a miss would do", () => {
-    expect(missOutcome(b, A)).toBe("One of your freezes covers it, so the streak keeps going. You'll have 2 left.");
-    expect(missOutcome(b, B)).toBe("You're out of freezes, so you're paused and the chain carries on without you. Check in any day to jump back in.");
-  });
-});
-
-describe("the night before a pause", () => {
-  const ci = (user_id: string, day: string) => ({ id: `${user_id}${day}`, pact_id: "p", user_id, day, value: null, note: null, feel: null, made_up: false, created_at: "" });
-  // A kept every day and checked in today (the 10th); B checked in up to `bUntil`, and the 9th is still open
-  function night(bUntil: Day, freezes: number, aMissed9 = false) {
-    const b = bundle({ cadence: "daily", start: "2026-11-01", days: 30, today: "2026-11-10", bJoinedOn: "2026-11-01" });
-    if (aMissed9) b.checkins = b.checkins.filter((c) => c.day !== "2026-11-09") as never;
-    for (let d = "2026-11-01"; d <= bUntil; d = addDays(d, 1)) b.checkins.push(ci(B, d) as never);
-    b.checkins.push(ci(A, "2026-11-10") as never);
-    b.state = computePactState({ ...b.pact, freezes_allowed: freezes }, b.members, b.checkins, [], "2026-11-10");
-    return b;
-  }
-
-  it("third quiet day: nobody waits on them, and the line says why", () => {
-    const b = night("2026-11-06", 3);
-    expect(b.state.late?.start).toBe("2026-11-09");
-    expect(lateOutcome(b, B)).toBe("quiet");
-    expect(pausingSoon(b, B)).toBe(true);
-    expect(othersRiskingChain(b, A)).toEqual([]);
-    expect(statusLine(b, A)).toEqual({ text: "Done for today. Sam has been quiet for 3 days.", tone: "done" });
-  });
-
-  it("out of freezes: paused at midnight, and the chain is safe", () => {
-    const b = night("2026-11-08", 0);
-    expect(lateOutcome(b, B)).toBe("out");
-    expect(statusLine(b, A).text).toBe("Done for today. Sam is out of freezes.");
-  });
-
-  it("one missed day with freezes left: their freeze covers it, so only today is waited on", () => {
-    const b = night("2026-11-08", 3);
-    expect(lateOutcome(b, B)).toBe("freeze");
-    expect(pausingSoon(b, B)).toBe(false);
-    expect(othersRiskingChain(b, A)).toEqual([]);
-    expect(statusLine(b, A).text).toBe("Waiting on Sam");
-  });
-
-  it("nobody kept it and someone can't pay: the chain is at risk, so it's still waited on", () => {
-    const b = night("2026-11-08", 0, true);
-    expect(lateOutcome(b, A)).toBe("break");
-    expect(lateOutcome(b, B)).toBe("break");
-    expect(othersRiskingChain(b, A)).toEqual(["Sam"]);
-  });
-
-  it("already checked in today: no pause coming", () => {
-    const b = night("2026-11-08", 0);
-    b.checkins.push(ci(B, "2026-11-10") as never);
-    b.state = computePactState({ ...b.pact, freezes_allowed: 0 }, b.members, b.checkins, [], "2026-11-10");
-    expect(lateOutcome(b, B)).toBe("without");
-    expect(pausingSoon(b, B)).toBe(false);
-    expect(statusLine(b, A).text).toBe("Everyone's in today");
-  });
-
-  it("after midnight they're paused", () => {
-    const b = night("2026-11-06", 3);
-    const next = computePactState({ ...b.pact, freezes_allowed: 3 }, b.members, b.checkins, [], "2026-11-11");
-    expect(next.paused[B]).toEqual({ since: "2026-11-10", why: "quiet" });
-  });
-});
-
-describe("weekly pacts name the week's end", () => {
-  // started Wednesday 11 November: weeks run Wednesday to Tuesday. A checked in on the 11th only.
-  const b = bundle({ cadence: "weekly", start: "2026-11-11", days: 28, today: "2026-11-12", bJoinedOn: "2026-11-13" });
-
-  it("in the progress line", () => {
-    expect(progressText(b)).toBe("Week 1 of 4, ends Tuesday");
-    const last = bundle({ cadence: "weekly", start: "2026-11-11", days: 28, today: "2026-11-17", bJoinedOn: "2026-11-18" });
-    expect(progressText(last)).toBe("Week 1 of 4, last day");
-  });
-
-  it("in the status line", () => {
-    expect(statusLine(b, A)).toEqual({ text: "2 more by Tuesday", tone: "act" });
+    expect(inviteText({ title: "", emoji: "" })).toBe("Join my pact. Every good day counts.");
   });
 });

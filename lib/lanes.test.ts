@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
+import { goodDaysState } from "./good-days";
 import { buildLanes, inkOn, laneColor, MAX_LANES } from "./lanes";
-import { computePactState, type CheckinCore, type PactCore } from "./streak";
+import type { CheckinCore, PactCore } from "./streak";
 
 const pact: PactCore & { color: string } = { cadence: "daily", times_per_week: 7, duration_days: 10, start_date: "2026-11-01", freezes_allowed: 2, color: "blue" };
 const A = "a";
@@ -10,13 +11,12 @@ const people = [
   { user_id: B, name: "Bea", avatar_url: null, joined_at: "2026-10-30T10:00:00Z" },
   { user_id: A, name: "Ann", avatar_url: null, joined_at: "2026-10-30T09:00:00Z" },
 ];
-const members = people.map((p) => ({ user_id: p.user_id, joined_on: "2026-10-31" }));
 const ci = (u: string, ...days: string[]): CheckinCore[] => days.map((day) => ({ user_id: u, day }));
 const range = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
 
-function lanes(checkins: CheckinCore[], today: string, me = B, p = pact, freezes: { period_start: string; paid_by: string; covers: string }[] = []) {
-  const state = computePactState(p, members, checkins, freezes, today);
-  return buildLanes({ pact: p, state, members: people, me, today });
+function lanes(checkins: CheckinCore[], today: string, me = B, p = pact, members = people) {
+  const goodDays = goodDaysState({ pact: p, members: members.map((m) => ({ user_id: m.user_id, joined_on: "2026-10-31" })), checkins, misses: [], today });
+  return buildLanes({ pact: p, goodDays, members, me, today });
 }
 
 describe("lanes", () => {
@@ -29,62 +29,61 @@ describe("lanes", () => {
     expect(lanes([], "2026-11-01", A).lanes[0].color).toBe(laneColor("blue", 0));
   });
 
-  it("paints days each person did, and moves the runner past today once they've done it", () => {
+  it("paints each good day, and moves the runner past today once it's logged", () => {
     const days = range("2026-11-01", 3);
     const m = lanes([...ci(A, ...days, "2026-11-04"), ...ci(B, ...days)], "2026-11-04");
-    const ann = m.lanes.find((l) => l.userId === A)!;
-    const bea = m.lanes.find((l) => l.userId === B)!;
-    expect(bea.segs).toEqual([{ from: 0, to: 3, mark: "did" }]);
+    const [bea, ann] = m.lanes;
+    expect(bea.segs).toEqual([{ from: 0, to: 3, mark: "good" }]);
     expect(bea.pos).toBe(3);
-    expect(ann.segs).toEqual([{ from: 0, to: 4, mark: "did" }]);
+    expect(ann.segs).toEqual([{ from: 0, to: 4, mark: "good" }]);
     expect(ann.pos).toBe(4);
-    expect(ann.kept).toBe(4);
+    expect(ann.good).toBe(4);
     expect(m.finished).toBe(false);
   });
 
-  it("marks a day someone missed: a freeze covers it, and it's missed when nobody kept it", () => {
-    // day 2: Ann misses, Bea keeps it, so Ann's own freeze covers it automatically
-    const m = lanes([...ci(A, "2026-11-01", "2026-11-03", "2026-11-04"), ...ci(B, ...range("2026-11-01", 4))], "2026-11-05");
-    expect(m.lanes.find((l) => l.userId === A)!.segs).toEqual([
-      { from: 0, to: 1, mark: "did" },
-      { from: 1, to: 2, mark: "froze" },
-      { from: 2, to: 4, mark: "did" },
+  it("leaves days with nothing logged unpainted, and the runner still moves on", () => {
+    const [bea] = lanes(ci(B, "2026-11-01", "2026-11-03"), "2026-11-05").lanes;
+    expect(bea.segs).toEqual([
+      { from: 0, to: 1, mark: "good" },
+      { from: 2, to: 3, mark: "good" },
     ]);
-    // no freezes, and both missed day 3: the chain broke
-    const noFreezes = { ...pact, freezes_allowed: 0 };
-    const kept = [...ci(A, "2026-11-01", "2026-11-02", "2026-11-04"), ...ci(B, "2026-11-01", "2026-11-02", "2026-11-04")];
-    const broke = lanes(kept, "2026-11-05", B, noFreezes);
-    expect(broke.lanes[0].segs.map((s) => s.mark)).toEqual(["did", "missed", "did"]);
+    expect(bea.pos).toBe(4);
+    expect(bea.good).toBe(2);
   });
 
-  it("shows yesterday as on the line while it can still be made up", () => {
-    const m = lanes([...ci(A, "2026-11-01", "2026-11-02"), ...ci(B, "2026-11-01")], "2026-11-03");
-    expect(m.lanes.find((l) => l.userId === B)!.segs).toEqual([
-      { from: 0, to: 1, mark: "did" },
-      { from: 1, to: 2, mark: "late" },
+  it("gives people without a good day a lane and a runner too", () => {
+    const ann = lanes(ci(B, "2026-11-01"), "2026-11-05").lanes[1];
+    expect(ann).toMatchObject({ userId: A, segs: [], pos: 4, good: 0 });
+  });
+
+  it("marks days off faintly", () => {
+    // Fridays off: 6 November
+    const m = lanes(ci(B, "2026-11-05", "2026-11-07"), "2026-11-08", B, { ...pact, kind: "break", rest_days: 1 << 5 });
+    expect(m.lanes[0].segs).toEqual([
+      { from: 4, to: 5, mark: "good" },
+      { from: 5, to: 6, mark: "rest" },
+      { from: 6, to: 7, mark: "good" },
     ]);
   });
 
-  it("puts everyone past the finish once the pact has ended", () => {
-    const all = range("2026-11-01", 10);
-    const m = lanes([...ci(A, ...all), ...ci(B, ...all)], "2026-11-20");
+  it("waits on the start line before the pact starts", () => {
+    const m = lanes([], "2026-10-31");
+    expect(m.lanes.every((l) => l.pos === 0)).toBe(true);
+    expect(m.finished).toBe(false);
+  });
+
+  it("puts everyone past the finish once the pact has ended, however many days they have", () => {
+    const m = lanes([...ci(A, ...range("2026-11-01", 10)), ...ci(B, "2026-11-02")], "2026-11-20");
     expect(m.finished).toBe(true);
-    expect(m.lanes.every((l) => l.pos === 10 && l.kept === 10)).toBe(true);
-  });
-
-  it("paints a weekly pact's week once the target is met", () => {
-    const weekly = { ...pact, cadence: "weekly" as const, times_per_week: 2, duration_days: 14 };
-    const m = lanes([...ci(A, "2026-11-01", "2026-11-03"), ...ci(B, "2026-11-02")], "2026-11-04", B, weekly);
-    expect(m.lanes.find((l) => l.userId === A)!.segs).toEqual([{ from: 0, to: 4, mark: "did" }]);
-    expect(m.lanes.find((l) => l.userId === A)!.pos).toBe(4);
-    expect(m.lanes.find((l) => l.userId === B)!.segs).toEqual([]);
-    expect(m.lanes.find((l) => l.userId === B)!.pos).toBe(3);
+    expect(m.lanes.map((l) => [l.pos, l.good])).toEqual([
+      [10, 1],
+      [10, 10],
+    ]);
   });
 
   it("caps the lanes and counts the rest", () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ user_id: `u${i}`, name: `U${i}`, avatar_url: null, joined_at: `2026-10-30T0${i}:00:00Z` }));
-    const state = computePactState(pact, many.map((p) => ({ user_id: p.user_id, joined_on: "2026-10-31" })), [], [], "2026-11-02");
-    const m = buildLanes({ pact, state, members: many, me: "u5", today: "2026-11-02" });
+    const m = lanes([], "2026-11-02", "u5", pact, many);
     expect(m.lanes).toHaveLength(MAX_LANES);
     expect(m.lanes[0].userId).toBe("u5");
     expect(m.hidden).toBe(2);
@@ -100,32 +99,23 @@ describe("lanes", () => {
 
 describe("weekly lanes", () => {
   // 3 a week for 4 weeks from Sunday 1 November: weeks run Sunday to Saturday
-  const weekly: PactCore & { color: string } = { cadence: "weekly", times_per_week: 3, duration_days: 28, start_date: "2026-11-01", freezes_allowed: 1, color: "blue" };
-
-  function weekLanes(checkins: CheckinCore[], today: string) {
-    const state = computePactState(weekly, members, checkins, [], today);
-    return buildLanes({ pact: weekly, state, members: people, me: B, today, checkins });
-  }
+  const weekly = { ...pact, cadence: "weekly" as const, times_per_week: 3, duration_days: 28 };
 
   it("marks where each week ends, and the one in progress", () => {
-    const m = weekLanes([], "2026-11-10");
+    const m = lanes([], "2026-11-10", B, weekly);
     expect(m.weekEnds).toEqual([7, 14, 21]);
     expect(m.weekEnd).toBe(14);
+    expect(lanes([], "2026-12-10", B, weekly).weekEnd).toBe(null);
   });
 
-  it("paints this week's check-ins faintly until the target is hit", () => {
-    const week1 = [...ci(A, "2026-11-01", "2026-11-03", "2026-11-05"), ...ci(B, "2026-11-01", "2026-11-03", "2026-11-05")];
-    const m = weekLanes([...week1, ...ci(B, "2026-11-08", "2026-11-10"), ...ci(A, "2026-11-08", "2026-11-09", "2026-11-10")], "2026-11-10");
-    const bea = m.lanes.find((l) => l.userId === B)!;
-    const ann = m.lanes.find((l) => l.userId === A)!;
-    // Bea: 2 of 3 this week, so the two days she did show faintly
+  it("paints the days themselves, whether or not the week met its target", () => {
+    const [bea] = lanes(ci(B, "2026-11-01", "2026-11-03", "2026-11-08", "2026-11-09", "2026-11-10"), "2026-11-10", B, weekly).lanes;
     expect(bea.segs).toEqual([
-      { from: 0, to: 7, mark: "did" },
-      { from: 7, to: 8, mark: "part" },
-      { from: 9, to: 10, mark: "part" },
+      { from: 0, to: 1, mark: "good" },
+      { from: 2, to: 3, mark: "good" },
+      { from: 7, to: 10, mark: "good" },
     ]);
-    // Ann hit 3: the week is hers, painted in full up to today
-    expect(ann.segs).toEqual([{ from: 0, to: 10, mark: "did" }]);
-    expect(bea.kept).toBe(1);
+    expect(bea.good).toBe(5);
+    expect(bea.pos).toBe(10);
   });
 });

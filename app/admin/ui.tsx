@@ -3,12 +3,12 @@ import type { PactStatus, Tone } from "@/lib/admin";
 
 /** Shared pieces for the admin pages. No hooks, so both server and client components can use them. */
 
-export const STATUS: Record<PactStatus, { text: string; tone: Tone | "broken" }> = {
+export const STATUS: Record<PactStatus, { text: string; tone: Tone }> = {
   upcoming: { text: "Starting soon", tone: "off" },
   in: { text: "Everyone's in", tone: "ok" },
   waiting: { text: "In progress", tone: "wait" },
   late: { text: "Yesterday open", tone: "risk" },
-  broken: { text: "Chain broke", tone: "broken" },
+  quiet: { text: "Gone quiet", tone: "off" },
   finished: { text: "Finished", tone: "done" },
 };
 

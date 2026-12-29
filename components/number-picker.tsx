@@ -32,7 +32,7 @@ export function NumberPicker({ t, levels, value, onChange }: { t: Tracking; leve
         <ValueInput t={{ ...t, target: at?.target ?? t.target }} value={value} onChange={(v) => onChange(v || null)} size="md" />
       </div>
       <p className="mx-1 mt-2.5 text-[14px] leading-snug text-ink-2" aria-live="polite">
-        {value ? "Any check-in counts for the streak. This is what you aim for." : "Any amount. Any check-in counts for the streak."}
+        {value ? "Any check-in makes a good day. This is what you aim for." : "Any amount. Any check-in makes a good day."}
       </p>
     </div>
   );

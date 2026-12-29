@@ -99,8 +99,8 @@ async function Invite({ params }: { params: PageProps<"/j/[code]">["params"] }) 
           />
           <p className="text-center text-[14px] opacity-75">
             {p.kind === "break"
-              ? "Each morning you say how yesterday went. If anyone gives in, the streak breaks for everyone."
-              : "Check in each day. If anyone misses, the streak breaks for everyone."}
+              ? "Each morning you say how yesterday went. Every good day is yours to keep."
+              : "Check in on the days you do it. Every good day is yours to keep."}
           </p>
         </div>
       )}

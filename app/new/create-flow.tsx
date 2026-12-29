@@ -17,7 +17,6 @@ import { addDays, deviceTimeZone, diffDays, todayIn } from "@/lib/dates";
 import type { RuleDraft } from "@/lib/edit";
 import { saveCreateDraft, useCreateDraft, useHeld, type CreateDraft } from "@/lib/explore/handoff";
 import { createInput } from "@/lib/pact-input";
-import { freezesFor } from "@/lib/streak";
 import { breakTitle, cadenceText, inSentence } from "@/lib/view";
 import { startOffsets } from "@/lib/week";
 import type { PactColor } from "@/lib/data";
@@ -260,7 +259,7 @@ function Flow({ ideas, from, preset, title }: { ideas: IdeaLinks; from: CreateDr
                 </div>
                 <p className="mt-4 text-[15px] leading-snug text-ink-2">
                   {cadenceText({ kind: "break", cadence: breakCadence, times_per_week: 7 - d.allowance, duration_days: d.durationDays, measure: d.mode === "amount" ? "count" : "none", target: d.limit, unit: d.limitUnit, rest_days: d.restDays, limit_step: d.limitStep })}.
-                  {" "}Everyone gets {freezesFor(breakCadence, d.durationDays)} {freezesFor(breakCadence, d.durationDays) === 1 ? "freeze" : "freezes"} of their own. A slip uses one, automatically.
+                  {" "}Each day {d.mode === "amount" ? "within your limit" : "without it"} is a good day. A day you give in never takes one away.
                 </p>
                 <button onClick={() => setMoreOpen(true)} className="mt-3 h-11 text-[16px] font-bold text-blue">
                   More options{optionCount(d) ? ` (${optionCount(d)} on)` : ""}
@@ -309,7 +308,7 @@ function Flow({ ideas, from, preset, title }: { ideas: IdeaLinks; from: CreateDr
                 <p className="mt-8 mb-3 text-[15px] font-bold text-ink-2">Starting</p>
                 <StartOn offset={d.startOffset} weekly={d.cadence === "weekly"} onPick={(o) => set({ startOffset: o })} />
                 <p className="mt-6 text-[15px] leading-snug text-ink-2">
-                  Everyone gets {freezesFor(d.cadence, d.durationDays)} {freezesFor(d.cadence, d.durationDays) === 1 ? "freeze" : "freezes"} of their own. A miss uses one, automatically.
+                  Each day you check in is a good day. A day you miss never takes one away.
                 </p>
               </>
             )}
@@ -317,7 +316,7 @@ function Flow({ ideas, from, preset, title }: { ideas: IdeaLinks; from: CreateDr
             {name === "Track" && (
               <>
                 <h1 className="display text-[48px] font-extrabold">Track progress?</h1>
-                <p className="mt-3 text-[16px] leading-snug text-ink-2">Log a number each time and you get a chart of how you&apos;re improving. Skip it to just keep the streak.</p>
+                <p className="mt-3 text-[16px] leading-snug text-ink-2">Log a number each time and you get a chart of how you&apos;re improving. Skip it to just count your good days.</p>
                 <div className="mt-6">
                   <TrackPicker d={d} set={set} />
                 </div>
@@ -444,7 +443,7 @@ function LookPreview({ d }: { d: Draft }) {
   return (
     <StraightLanes
       pactId="preview"
-      model={{ total: d.durationDays, today: 0, finished: false, hidden: 0, weekEnds: [], weekEnd: null, lanes: [{ userId: "you", name: "You", avatar: null, color, ink: inkOn(color), segs: [], pos: 0, kept: 0 }] }}
+      model={{ total: d.durationDays, today: 0, finished: false, hidden: 0, weekEnds: [], weekEnd: null, lanes: [{ userId: "you", name: "You", avatar: null, color, ink: inkOn(color), segs: [], pos: 0, good: 0 }] }}
     />
   );
 }
