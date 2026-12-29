@@ -7,7 +7,7 @@
 import { addDays, diffDays, formatDay, type Day } from "./dates";
 import { canRemind, dayKind, goodDaysState, goodDaysText, yesterdayOpen, type GoodDays, type GoodDaysInput } from "./good-days";
 import { isRestDay } from "./streak";
-import { listNames } from "./view";
+import { betweenText, listNames } from "./view";
 import { dayName, daysNeeded } from "./week";
 
 type Named = { emoji: string; title: string };
@@ -35,6 +35,8 @@ export type TodayReason = "day" | "tight" | "silent";
 export interface Reminders {
   /** may be reminded at all (see mayRemind) */
   reachable: Set<string>;
+  /** the same for yesterday, as it stood before they logged anything today: coming back isn't a reason to ask about it */
+  reachableBefore: Set<string>;
   /** yesterday is still open and worth asking about */
   yesterday: Set<string>;
   /** build pacts: today isn't logged, and why that's worth a push */
@@ -61,15 +63,19 @@ export function remindersFor(x: GoodDaysInput, g: GoodDays): Reminders {
   const before = g.week && goodDaysState({ ...x, today: g.week.start });
   const yesterday = addDays(g.today, -1);
 
-  const out: Reminders = { reachable: new Set(), yesterday: new Set(), today: new Map() };
+  const out: Reminders = { reachable: new Set(), reachableBefore: new Set(), yesterday: new Set(), today: new Map() };
   for (const m of x.members) {
     const u = m.user_id;
     const me = g.people[u];
     if (!me.here) continue;
     const reachable = mayRemind(now, u);
     if (reachable) out.reachable.add(u);
+    const earlier = <T extends { user_id: string; day: Day }>(rows: T[]) => rows.filter((e) => e.user_id !== u || e.day !== g.today);
+    const loggedToday = [...x.checkins, ...x.misses].some((e) => e.user_id === u && e.day === g.today);
+    const askable = loggedToday ? mayRemind(goodDaysState({ ...x, checkins: earlier(x.checkins), misses: earlier(x.misses), today: now.today }), u) : reachable;
+    if (askable) out.reachableBefore.add(u);
     // `joined_on` is the day (or week) after someone joined partway through: nothing is asked of them before it
-    if (reachable && m.joined_on <= yesterday && yesterdayOpen(g, u)) out.yesterday.add(u);
+    if (askable && m.joined_on <= yesterday && yesterdayOpen(g, u)) out.yesterday.add(u);
     if (g.kind === "break" || m.joined_on > g.today || dayKind(g, u, g.today) !== "today") continue;
     if (g.cadence === "daily") {
       if (reachable) out.today.set(u, "day");
@@ -124,10 +130,10 @@ export function finishedText(pact: Named, g: GoodDays, userId: string): Text {
   const n = g.cadence === "daily" ? g.people[userId].days.length : Math.ceil(g.people[userId].days.length / 7);
   const span = `${n} ${g.cadence === "daily" ? "days" : "weeks"}`;
   const good = g.people[userId].good;
-  const between = Object.keys(g.people).length > 1 ? `, ${g.between} between you` : "";
+  const between = betweenText(g);
   return {
     title: g.kind === "break" ? `${pact.emoji} ${span}, done` : `${pact.emoji} ${span} of ${pact.title}, done`,
-    body: `${goodDaysText(good)} in ${g.possible.total}${between}. Go again?`,
+    body: good ? `${goodDaysText(good)} in ${g.possible.total}${between ? `, ${between}` : ""}. Go again?` : "It's over for now. Start again whenever you like.",
   };
 }
 
@@ -152,7 +158,7 @@ export function breakNews(pact: Named, x: GoodDaysInput, g: GoodDays, r: Reminde
 
   const from = weekly ? at - (at % 7) : at;
   const target = weekly ? Math.min(g.perWeek, at - from + 1) : 1;
-  const people = x.members.filter((m) => r.reachable.has(m.user_id) && m.joined_on <= addDays(g.startDate, from)).map((m) => m.user_id);
+  const people = x.members.filter((m) => r.reachableBefore.has(m.user_id) && m.joined_on <= addDays(g.startDate, from)).map((m) => m.user_id);
   const span = (u: string) => g.people[u].days.slice(from, at + 1);
   const short = people.filter((u) => span(u).filter((d) => d === "good").length < target);
   if (people.length < 2) return null;
