@@ -121,7 +121,9 @@ describe("break pacts", () => {
 
   it("count the days they have, whatever came between", () => {
     expect(line(on(1, { did: { a: [] }, pact: quit }))).toBe("A fresh start today");
-    expect(line(on(5, { did: { a: [1, 2, 4] }, gave: { a: [3] }, pact: quit }))).toBe("3 days without soda");
+    expect(line(on(5, { did: { a: [1, 2, 4] }, gave: { a: [3] }, pact: quit }))).toBe("3 good days");
+    expect(line(on(4, { did: { a: [1, 2] }, gave: { a: [3] }, pact: { ...quit, measure: "count", target: 2 } }))).toBe("2 good days");
+    expect(line(on(4, { did: { a: [1, 2, 3] }, pact: quit }))).toBe("3 days without soda");
     expect(line(on(2, { did: { a: [1] }, pact: { ...quit, measure: "count", target: 2 } }))).toBe("1 day within your limit");
   });
 

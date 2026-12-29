@@ -223,7 +223,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .filter((h) => h.pact_id === pact.id)
         .map((h) => ({ checkin_id: h.checkin_id as string, from_user: h.from_user as string, kind: h.kind === "fire" ? "fire" : "heart", created_at: h.created_at as string })),
       canAnswerToday: canAnswerToday(pact),
-      goodDays: goodDaysState({ pact, members: ms, checkins: cs, misses: calls, today }),
+      goodDays: goodDaysState({ pact, members: ms.map((m) => ({ ...m, joined_day: todayIn(pact.timezone, new Date(m.joined_at)) })), checkins: cs, misses: calls, today }),
       today,
       yesterday: addDays(today, -1),
     };

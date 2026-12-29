@@ -19,7 +19,7 @@ const quitWeekly: PactCore = { ...weekly, kind: "break" };
 const solo: MemberCore[] = [{ user_id: A, joined_on: START }];
 const both: MemberCore[] = [...solo, { user_id: B, joined_on: START }];
 
-function input(pact: PactCore, today: Day, checkins: CheckinCore[] = [], misses: MissCore[] = [], members = solo): GoodDaysInput {
+function input(pact: PactCore, today: Day, checkins: CheckinCore[] = [], misses: MissCore[] = [], members: GoodDaysInput["members"] = solo): GoodDaysInput {
   return { pact, members, checkins, misses, today };
 }
 const state = (...args: Parameters<typeof input>) => goodDaysState(input(...args));
@@ -65,7 +65,7 @@ describe("what makes a day good", () => {
   it("days off are neither good nor bad, and never asked for", () => {
     const g = state({ ...quit, rest_days: 1 }, d(8), run(A, 2, 7)); // Sundays off
     expect(g.people[A].days.slice(0, 9)).toEqual(["off", "good", "good", "good", "good", "good", "good", "off", "ahead"]);
-    expect(g.possible).toEqual({ soFar: 6, total: 25 });
+    expect(g.possible).toEqual({ total: 25 });
   });
 
   it("agrees with the tokens on a break pact", () => {
@@ -94,7 +94,7 @@ describe("where the pact is", () => {
   it("before it starts, nothing is asked", () => {
     const g = state(weekly, d(0), [], [], both);
     expect(new Set(g.people[A].days)).toEqual(new Set(["ahead"]));
-    expect(g.possible).toEqual({ soFar: 0, total: 28 });
+    expect(g.possible).toEqual({ total: 28 });
     expect(g.people[A].week).toBeNull();
     expect(yesterdayOpen(g, A)).toBe(false);
   });
@@ -102,7 +102,7 @@ describe("where the pact is", () => {
   it("once it's over, the days stay and nobody is quiet", () => {
     const g = state(daily, d(40), run(A, 1, 24));
     expect(g.people[A].good).toBe(24);
-    expect(g.possible).toEqual({ soFar: 30, total: 30 });
+    expect(g.possible).toEqual({ total: 30 });
     expect(g.people[A].days.slice(24)).toEqual(Array(6).fill("empty"));
     expect(g.people[A].quietSince).toBeNull();
   });
@@ -244,6 +244,39 @@ describe("yesterday and reminders", () => {
     expect([yesterdayOpen(g, B), canRemind(g, B)]).toEqual([true, false]);
     const late = [...solo, { user_id: B, joined_on: d(5) }];
     expect(yesterdayOpen(state(quit, d(5), on(A, 3), [], late), B)).toBe(false);
+  });
+
+  describe("someone who joins a weekly break pact partway through", () => {
+    // joined on day 3, counts from day 8
+    const joiner = (joined_day?: Day) => [...solo, { user_id: B, joined_on: d(8), joined_day }];
+    const at = (today: number, checkins: CheckinCore[] = [], misses: MissCore[] = [], joined_day: Day | undefined = d(3)) =>
+      state(quitWeekly, d(today), [...run(A, 1, today - 1), ...checkins], misses, joiner(joined_day));
+
+    it("is asked about their first days, from the day they joined", () => {
+      expect([3, 4, 5, 8, 9].map((n) => yesterdayOpen(at(n), B))).toEqual([false, true, true, true, true]);
+      expect(yesterdayOpen(at(5, [], on(B, 4)), B)).toBe(false);
+      // today's answer doesn't settle yesterday
+      expect(yesterdayOpen(at(5, [], on(B, 5)), B)).toBe(true);
+      // the cron doesn't say when they joined, and never asks before joined_on
+      expect(yesterdayOpen(state(quitWeekly, d(5), run(A, 1, 4), [], [...solo, { user_id: B, joined_on: d(8) }]), B)).toBe(false);
+    });
+
+    it("not on a build pact, a day off, or after they left", () => {
+      expect(yesterdayOpen(state(weekly, d(8), run(A, 1, 4), [], joiner(d(3))), B)).toBe(false);
+      const daily = [...solo, { user_id: B, joined_on: d(9), joined_day: d(8) }];
+      expect(yesterdayOpen(state({ ...quit, rest_days: 1 }, d(9), [], [], daily), B)).toBe(false);
+      expect(yesterdayOpen(state(quitWeekly, d(5), [], [], [...solo, { user_id: B, joined_on: d(8), joined_day: d(3), left_on: d(5) }]), B)).toBe(false);
+    });
+
+    it("starts with any answer, a \"gave in\" too", () => {
+      expect(at(6, [], on(B, 3)).people[B].days.slice(1, 6)).toEqual(["out", "bad", "empty", "empty", "today"]);
+      expect(at(6, on(B, 3)).people[B].days.slice(1, 6)).toEqual(["out", "good", "empty", "empty", "today"]);
+    });
+
+    it("but a \"gave in\" doesn't make the days before joined_on count toward going quiet", () => {
+      expect(at(14, [], on(B, 3)).people[B].quietSince).toBeNull();
+      expect(at(15, [], on(B, 3)).people[B].quietSince).toBe(d(8));
+    });
   });
 
   it("stops reminding a quiet person while someone else carries on", () => {

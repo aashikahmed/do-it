@@ -9,7 +9,7 @@ import { HoldFill, LiftMenu, MenuItem, useHold } from "@/components/hold-menu";
 import { ValueInput } from "@/components/measure-input";
 import { Sheet } from "@/components/sheet";
 import { toast } from "@/components/toast";
-import { activityDays, canChangeDay, previewText, type ActivityRow, type DayChange } from "@/lib/activity";
+import { activityDays, canChangeDay, previewText, showsAsChanged, type ActivityRow, type DayChange } from "@/lib/activity";
 import type { Checkin, Me, PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, todayIn, type Day } from "@/lib/dates";
 import { FEELS, formatValue, type Feel } from "@/lib/measure";
@@ -348,7 +348,7 @@ export function DaySheet({ b, me, day, onClose, onBack }: { b: PactBundle; me: s
       >
         {busy ? "Saving…" : "Save"}
       </button>
-      {!(was === null && day === b.yesterday) && <p className="mt-2 mb-2 text-center text-[13px] text-ink-3">Your partners see it as changed.</p>}
+      {!(was === null && day === b.yesterday) && showsAsChanged(pact.kind, was === true, did) && <p className="mt-2 mb-2 text-center text-[13px] text-ink-3">Your partners see it as changed.</p>}
     </>
   );
   if (onBack) {

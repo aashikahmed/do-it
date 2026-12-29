@@ -17,6 +17,7 @@ import { PushCard } from "@/components/push";
 import { Sheet } from "@/components/sheet";
 import { ShareInvite } from "@/components/share-invite";
 import { toast } from "@/components/toast";
+import { canChangeDay } from "@/lib/activity";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
 import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
 import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
@@ -259,7 +260,8 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     const todays = b.checkins.find((c) => c.user_id === m.user_id && c.day === b.today);
     const today = dayKind(g, m.user_id, b.today);
     const done = !isBreak && p.week ? p.week.pace === "met" : today === "good";
-    const askYesterday = yesterdayOpen(b.goodDays, m.user_id);
+    // on a break pact nobody is nudged about their first days, before they count: only their own screen asks
+    const askYesterday = yesterdayOpen(b.goodDays, m.user_id) && !(isBreak && m.joined_on > b.yesterday);
     // break pacts only nudge about yesterday; build pacts nudge anyone who hasn't done their part, new joiners too
     const canNudge = !isMe && g.phase === "active" && (askYesterday || (!isBreak && !done));
     const nudged = b.nudges.some((n) => n.from_user === me.id && n.to_user === m.user_id);
@@ -735,6 +737,8 @@ function ForgotCard({ b, me, onCelebrate }: { b: PactBundle; me: string; onCeleb
   const until = useUntil(b, me);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  // on a weekly pact yesterday can be before `joined_on`: it can still be logged, but set_day() won't take a "no"
+  const canSayNo = canChangeDay(b.pact, b.members.find((m) => m.user_id === me), b.yesterday, b.today);
 
   // the day stays empty and costs nothing: this only stops the question
   async function no() {
@@ -755,9 +759,11 @@ function ForgotCard({ b, me, onCelebrate }: { b: PactBundle; me: string; onCeleb
         <button disabled={busy} onClick={() => log.show("yesterday")} className="h-12 rounded-full bg-ink px-5 text-[16px] font-extrabold text-white disabled:opacity-50">
           I forgot to log it
         </button>
-        <button disabled={busy} onClick={no} className="h-12 rounded-full bg-ink/[0.07] px-5 text-[16px] font-bold text-ink disabled:opacity-50">
-          I didn&apos;t do it
-        </button>
+        {canSayNo && (
+          <button disabled={busy} onClick={no} className="h-12 rounded-full bg-ink/[0.07] px-5 text-[16px] font-bold text-ink disabled:opacity-50">
+            I didn&apos;t do it
+          </button>
+        )}
       </div>
       <LogSheet b={b} me={me} ctl={log} onCelebrate={onCelebrate} />
     </motion.section>

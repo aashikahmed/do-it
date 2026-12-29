@@ -2,7 +2,7 @@ import { addDays, diffDays, type Day } from "./dates";
 import { answersBy } from "./good-days";
 import { isRestDay, type PactCore } from "./streak";
 
-/** Clean-day milestones. A token is earned once and never taken back: a day you had it only puts the next one further away. */
+/** Milestones, in good days. A token is earned once and never taken back: a day you had it only puts the next one further away. */
 export const MILESTONES = [1, 3, 7, 10, 14, 21, 30, 40, 50, 60, 75, 90];
 
 /** clean = stayed off it (a check-in that counts); had = gave in, or went over the day's limit; blank = not answered */

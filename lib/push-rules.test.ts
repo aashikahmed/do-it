@@ -75,6 +75,21 @@ describe("people who went quiet", () => {
     for (const day of [8, 9, 10, 11, 12]) expect(due(daily, day, people(A, B), checkins).today).toEqual({ [B]: "day" });
   });
 
+  it("nor about yesterday on the day they come back", () => {
+    for (const pact of [daily, quit]) {
+      const checkins = [...run(A, 1, 8), ...on(B, 1)];
+      expect(due(pact, 9, people(A, B), [...checkins, ...on(B, 9)]).yesterday).toEqual([]);
+      // the day after, they're reminded like anyone else
+      expect(due(pact, 11, people(A, B), [...run(A, 1, 10), ...on(B, 1, 9)]).yesterday).toEqual([B]);
+    }
+    expect(due(quit, 9, people(A, B), [...run(A, 1, 8), ...on(B, 1)], on(B, 9)).yesterday).toEqual([]);
+    // nor on the day of their very first entry
+    expect(due(daily, 5, people(A, B), [...run(A, 1, 4), ...on(B, 5)]).yesterday).toEqual([]);
+    // logging today doesn't stop it for someone who wasn't quiet, or who had nobody carrying on without them
+    expect(due(daily, 5, people(A, B), [...run(A, 1, 4), ...on(B, 1, 2, 3, 5)]).yesterday).toEqual([B]);
+    expect(due(daily, 9, people(A), on(A, 1, 9)).yesterday).toEqual([A]);
+  });
+
   it("nor on the day after the pact ends", () => {
     expect(due(daily, 31, people(A, B), [...run(A, 1, 29), ...on(B, 1)]).yesterday).toEqual([A]);
   });
@@ -157,6 +172,13 @@ describe("break pacts", () => {
     expect(news(quit, 5, people(A, B), [...run(A, 1, 3), ...run(B, 1, 3)], [...on(A, 4), ...on(B, 4)])).toBeNull();
   });
 
+  it("coming back today changes nothing about yesterday's news", () => {
+    const checkins = [...run(A, 1, 8), ...run(B, 1, 7), ...on(C, 1)];
+    const before = news(quit, 9, people(A, B, C), checkins, on(B, 8));
+    expect(before?.to).toEqual([A]);
+    expect(news(quit, 9, people(A, B, C), [...checkins, ...on(C, 9)], on(B, 8))).toEqual(before);
+  });
+
   it("over the day's limit is a tough day too", () => {
     expect(news({ ...quit, target: 2 }, 2, people(A, B), [{ user_id: A, day: d(1), value: 2 }, { user_id: B, day: d(1), value: 3 }])?.to).toEqual([A]);
   });
@@ -210,6 +232,12 @@ describe("words", () => {
     expect(finishedText(gym, at(daily, 31, people(A), run(A, 1, 24)).g, A)).toEqual({ title: "🏋️ 30 days of Hit the gym, done", body: "24 good days in 30. Go again?" });
     expect(finishedText(gym, at(weekly, 29, people(A, B), [...run(A, 1, 12), ...run(B, 1, 8)]).g, B)).toEqual({ title: "🏋️ 4 weeks of Hit the gym, done", body: "8 good days in 28, 20 between you. Go again?" });
     expect(finishedText(gym, at({ ...quit, rest_days: 1 }, 31, people(A), run(A, 2, 5)).g, A)).toEqual({ title: "🏋️ 30 days, done", body: "4 good days in 25. Go again?" });
+  });
+
+  it("finished without a good day: no total and no grade", () => {
+    const body = "It's over for now. Start again whenever you like.";
+    expect(finishedText(gym, at(daily, 31, people(A, B)).g, A).body).toBe(body);
+    expect(finishedText(gym, at(daily, 31, people(A, B), run(B, 1, 9)).g, A).body).toBe(body);
   });
 
   it("sends the same words together", () => {
