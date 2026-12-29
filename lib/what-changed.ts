@@ -1,7 +1,7 @@
 import type { PactBundle } from "./data";
 import type { Day } from "./dates";
 
-/** The day good days replaced streaks and freezes. Set it to the day it goes live. */
+/** The first full day of good days: they went live late on the 29th, and people who joined earlier that day saw the old number too. */
 export const GOOD_DAYS_FROM: Day = "2026-12-30";
 
 /**
