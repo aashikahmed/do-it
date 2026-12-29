@@ -53,6 +53,7 @@ export function buildBadges(pact: Pick<PactCore, "rest_days" | "cadence">, g: Go
 
 /** The line under the shelf: "7 more to your 21-day badge" */
 export function badgeLine(b: Pick<BadgesModel, "earned" | "next" | "finish">): string {
+  if (b.next?.m === 1) return "Your first good day earns a badge";
   if (b.next) return `${b.next.need} more to your ${b.next.m}-day ${b.next.bonus ? "bonus " : ""}badge`;
   if (b.finish && !b.finish.on) return "The last one comes at the finish";
   const n = b.earned.length + (b.finish ? 1 : 0);

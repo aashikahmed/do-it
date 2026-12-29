@@ -98,4 +98,8 @@ describe("celebrating a badge", () => {
     expect(news(30, 21, { ended: true, opening: true })).toEqual({ celebrate: null, seen: 30 });
     expect(news(30, 21, { ended: true }).celebrate).toBe(30);
   });
+
+  it("doesn't count down to the very first badge", () => {
+    expect(badgeLine({ earned: [], next: { m: 1, need: 1, progress: 0, bonus: false }, finish: { on: null } })).toBe("Your first good day earns a badge");
+  });
 });
