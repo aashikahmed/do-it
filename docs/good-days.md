@@ -43,7 +43,7 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 | Pauses, "You're paused", "out of freezes" | Gone. After 3 days in a row with nothing logged (7 on weekly pacts; days off don't count), the roster says "Quiet since Tuesday", with the nudge button. The only other effect is that their reminders stop while someone else carries on |
 | "Hasn't started yet" for people who never logged anything | Stays |
 | Who counts from when (`countsFrom`, `chainCountsText`) | No longer shown. Everyone's days count from the day they joined |
-| Make-up card ("I'm doing it today to make up", "I missed it") on build pacts | Logging yesterday stays, as "I forgot to log it" only. Old `made_up` rows still count as the day they're for. "I missed it" goes from build pacts |
+| Make-up card ("I'm doing it today to make up", "I missed it") on build pacts | Logging yesterday stays, as "I forgot to log it" only. Old `made_up` rows still count as the day they're for. "I didn't do it" takes the place of "I missed it": it only stops the asking, and shows only for days the person can change |
 | "I gave in" on break pacts | Stays, with take back. The sheet thanks them, says their days are still theirs and what the next good day makes. No "won't count" |
 | Earlier days, change a day, catch-up card, hold menu | Stay. Previews only say what your number becomes. `set_day()` is called with `p_freeze` false |
 | Activity rows | Stay, without freeze chips. A build day with nothing logged gets no "missed it" row, and a weekly pact gets no "ended short" row. Break "gave in" rows and "changed on" notes stay |
