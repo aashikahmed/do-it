@@ -25,7 +25,7 @@ export function LevelPicker({ idea, level, draft: d, onLevel, set }: { idea: Ide
         </div>
       </div>
       <p className="mt-3 text-[14px] leading-snug text-ink-2">
-        {counted ? "The days are shared, the number is yours. Friends pick their own when they join." : "Everyone in the pact shares it, so set it for whoever finds it hardest."}
+        {counted ? "This number is just for you. Friends pick their own when they join." : "Everyone in the pact shares it, so set it for whoever finds it hardest."}
       </p>
     </section>
   );

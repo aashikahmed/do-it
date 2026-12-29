@@ -46,7 +46,7 @@ export function JoinForm({ code, signedIn, number }: { code: string; signedIn: b
             <NumberPicker t={number.t} levels={number.levels} value={value} onChange={setPicked} />
           </div>
         ) : (
-          <p className="text-center text-[15px] font-semibold opacity-90">The days are shared. You pick your own number when you join.</p>
+          <p className="text-center text-[15px] font-semibold opacity-90">You pick your own number when you join.</p>
         ))}
       <button onClick={join} disabled={busy} className="h-16 w-full rounded-[22px] bg-white text-[18px] font-extrabold text-ink disabled:opacity-60">
         {busy ? "Joining…" : signedIn ? "Join the pact" : "Join with Google"}
