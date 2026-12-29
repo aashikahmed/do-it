@@ -91,9 +91,13 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
             <div key={m.user_id} className="flex min-h-12 items-center justify-between gap-3 border-b border-mist py-2">
               <Link href={`/admin/people/${m.user_id}`} className="flex min-w-0 items-center gap-2.5 font-semibold hover:text-blue">
                 <Avatar id={m.user_id} name={m.name} src={m.avatar_url} size={32} />
-                <span className="truncate">{m.name}</span>
-                <span className="tnum shrink-0 text-[13px] font-medium text-ink-2">{goodDaysText(g.people[m.user_id]?.good ?? 0)}</span>
-                {!m.devices && <span className="shrink-0 text-[13px] font-medium text-ink-2">no push</span>}
+                <span className="min-w-0">
+                  <span className="block truncate">{m.name}</span>
+                  <span className="tnum block text-[13px] font-medium text-ink-2">
+                    {goodDaysText(g.people[m.user_id]?.good ?? 0)}
+                    {!m.devices && " · no push"}
+                  </span>
+                </span>
               </Link>
               <Badge tone={m.today.tone}>{m.today.text}</Badge>
             </div>
