@@ -3,8 +3,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 
-/** A one-shot celebration: links fly out from the center, then a big message lands. */
-export function Burst({ show, title, subtitle, onDone }: { show: boolean; title: string; subtitle?: string; onDone: () => void }) {
+/** A one-shot celebration: links fly out from the center, then a big message lands. A new `id` plays the next one. */
+export function Burst({ id, show, title, subtitle, onDone }: { id: number; show: boolean; title: string; subtitle?: string; onDone: () => void }) {
   const done = useRef(onDone);
   useEffect(() => {
     done.current = onDone;
@@ -13,7 +13,7 @@ export function Burst({ show, title, subtitle, onDone }: { show: boolean; title:
     if (!show) return;
     const t = setTimeout(() => done.current(), 1900);
     return () => clearTimeout(t);
-  }, [show]);
+  }, [show, id]);
   const bits = Array.from({ length: 18 }, (_, i) => {
     const angle = (i / 18) * Math.PI * 2 + (i % 2) * 0.17;
     const dist = 120 + (i % 3) * 46;
@@ -23,7 +23,7 @@ export function Burst({ show, title, subtitle, onDone }: { show: boolean; title:
     <AnimatePresence>
       {show && (
         <motion.div
-          key="burst"
+          key={id}
           // solid pact color first; the translucent mix overrides it where supported (iOS 16.2+)
           className="fixed inset-0 z-[90] mx-auto flex max-w-[440px] items-center justify-center bg-[var(--pact)] text-[var(--pact-ink)]"
           style={{ background: "color-mix(in srgb, var(--pact) 94%, transparent)" }}

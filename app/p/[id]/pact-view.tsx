@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, setDay, startNextRound, undoCheckIn } from "@/lib/client-actions";
 import { Avatar } from "@/components/avatar";
 import { HeartRow } from "@/components/hearts";
@@ -19,9 +19,9 @@ import { ShareInvite } from "@/components/share-invite";
 import { toast } from "@/components/toast";
 import { canChangeDay } from "@/lib/activity";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
-import { addDays, diffDays, formatDay, type Day } from "@/lib/dates";
+import { diffDays, formatDay, type Day } from "@/lib/dates";
 import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
-import { betweenText, cadenceText, firstName, listNames, progressText, sinceDay, startsText, subjectOf } from "@/lib/view";
+import { betweenText, cadenceText, cameAlong, firstName, listNames, notStartedText, progressText, sinceDay, startsText, subjectOf } from "@/lib/view";
 import { limitOn } from "@/lib/streak";
 import { dayName, daysNeeded, weekDays, weekNote, weekRange, weeksRun } from "@/lib/week";
 import { WeekDots, WeekLetters } from "@/components/week-strip";
@@ -53,7 +53,10 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [numberOpen, setNumberOpen] = useState(false);
-  const [burst, setBurst] = useState<Moment | null>(null);
+  // one at a time: a check-in that also earns a token gets both, the token after the good day
+  const [moments, setMoments] = useState<{ shown: number; waiting: Moment[] }>({ shown: 0, waiting: [] });
+  const setBurst = useCallback((x: Moment) => setMoments((q) => ({ ...q, waiting: [...q.waiting, x] })), []);
+  const burst = moments.waiting[0];
   useFinishMoment(b, me.id, setBurst);
   const [tab, setTab] = useState<"today" | "progress">("today");
   const isSolo = members.length === 1;
@@ -134,7 +137,7 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
       />
       <NumberSheet b={b} levels={levels} open={numberOpen} onClose={() => setNumberOpen(false)} />
       <EditPact b={shared} me={me.id} open={editing && phase !== "ended"} onClose={() => setEditing(false)} />
-      <Burst show={!!burst} title={burst?.title ?? ""} subtitle={burst?.subtitle} onDone={() => setBurst(null)} />
+      <Burst id={moments.shown} show={!!burst} title={burst?.title ?? ""} subtitle={burst?.subtitle} onDone={() => setMoments((q) => ({ shown: q.shown + 1, waiting: q.waiting.slice(1) }))} />
     </main>
   );
 }
@@ -198,6 +201,9 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
         </div>
       </div>
 
+      {goodDays.phase === "upcoming" ? (
+        <p className="mt-6 text-[28px] leading-tight font-extrabold">{progressText(b)}</p>
+      ) : (
       <div className="mt-6 flex items-end justify-between gap-4">
         <div>
           <motion.p
@@ -230,6 +236,7 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
           )}
         </dl>
       </div>
+      )}
 
       {goodDays.phase !== "upcoming" && (
         <div className="mt-6">
@@ -265,13 +272,13 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     // break pacts only nudge about yesterday; build pacts nudge anyone who hasn't done their part, new joiners too
     const canNudge = !isMe && g.phase === "active" && (askYesterday || (!isBreak && !done));
     const nudged = b.nudges.some((n) => n.from_user === me.id && n.to_user === m.user_id);
-    const about = isBreak ? "yesterday" : p.quietSince ? "back" : !p.started ? "start" : done ? "yesterday" : "today";
+    const about = isBreak ? "yesterday" : p.quietSince ? "back" : !p.started && !cameAlong(pact, m) ? "start" : done ? "yesterday" : "today";
 
     let status: string;
     let sub: string | null = null;
     if (g.phase === "upcoming") status = isMe ? "Ready" : `Joined ${formatDay(m.joined_at.slice(0, 10), { day: "numeric", month: "short" })}`;
     else if (!p.started) {
-      status = m.joined_at.slice(0, 10) < addDays(b.today, -1) ? "Hasn't started yet" : "Just joined";
+      status = notStartedText(b, m);
       sub = canNudge ? "Get them going." : null;
     } else if (p.quietSince) status = `Quiet since ${sinceDay(p.quietSince, b.today)}`;
     else {
@@ -282,9 +289,11 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     }
     // their days this week as dots, under the letters at the top of the list
     const days = weekDays(g, m.user_id);
+    // beside the text the nudge buttons cut it off, so they go under it, and long names and statuses wrap
+    const fit = canNudge ? "break-words" : "truncate";
 
     return (
-      <HeartRow key={m.user_id} b={b} me={me} c={todays} className="flex items-center gap-3 rounded-[18px] px-3 py-3">
+      <HeartRow key={m.user_id} b={b} me={me} c={todays} className={`flex gap-3 rounded-[18px] px-3 py-3 ${canNudge ? "items-start" : "items-center"}`}>
         {(hearts) => (
           <>
             <Avatar
@@ -296,23 +305,23 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
               onTap={isMe ? undefined : () => logAvatarTap(pact.id, m.user_id)}
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[17px] font-bold">
+              <p className={`${fit} text-[17px] font-bold`}>
                 {m.name}
                 {isMe && <span className="font-medium text-ink-3"> (you)</span>}
               </p>
-              <p className={`truncate text-[15px] ${done ? "font-semibold text-ink" : "text-ink-2"}`}>{status}</p>
+              <p className={`${fit} text-[15px] ${done ? "font-semibold text-ink" : "text-ink-2"}`}>{status}</p>
               {numbers && <p className="text-[14px] leading-snug text-ink-2">Aims for {numberText(pact, numberOf(pact, m))}</p>}
               {days && <WeekDots week={days} />}
               {sub && <p className="text-[14px] leading-snug font-semibold text-ink-2">{sub}</p>}
               {todays?.note && <p className="mt-0.5 line-clamp-2 text-[15px] text-ink-2">“{todays.note}”</p>}
               {hearts}
+              {canNudge && (
+                <div className="mt-2 flex items-center gap-1.5">
+                  <WhatsAppNudge b={b} me={me} toUser={m.user_id} name={first} about={about} />
+                  <NudgeButton pactId={pact.id} toUser={m.user_id} name={first} nudged={nudged} about={about} />
+                </div>
+              )}
             </div>
-            {canNudge && (
-              <div className="flex shrink-0 items-center gap-1.5">
-                <WhatsAppNudge b={b} me={me} toUser={m.user_id} name={first} about={about} />
-                <NudgeButton pactId={pact.id} toUser={m.user_id} name={first} nudged={nudged} about={about} />
-              </div>
-            )}
           </>
         )}
       </HeartRow>
@@ -406,7 +415,7 @@ function WhatsAppNudge({ b, me, toUser, name, about }: { b: PactBundle; me: Me; 
       whileTap={{ scale: 0.92 }}
       onClick={open}
       aria-label={`Nudge ${name} on WhatsApp`}
-      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#25d366] text-white"
+      className="flex h-11 w-11 items-center justify-center rounded-full bg-[#25d366] text-white"
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden fill="currentColor">
         <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.87 9.87 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.02c-.24.68-1.41 1.3-1.95 1.35-.5.05-1.13.07-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.36-.14-.2-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.78-.36h.56c.18 0 .42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.74 1.22 1.59 1.98 1.09.97 2.01 1.27 2.3 1.42.29.14.46.12.63-.07.17-.2.72-.84.92-1.13.19-.29.38-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.21.55.33.07.12.07.7-.17 1.38Z" />
@@ -435,7 +444,7 @@ function NudgeButton({ pactId, toUser, name, nudged, about }: { pactId: string; 
           }
         })
       }
-      className={`h-10 shrink-0 rounded-full px-4 text-[15px] font-extrabold ${sent ? "bg-mist text-ink-3" : "bg-ember text-white"}`}
+      className={`h-11 shrink-0 rounded-full px-4 text-[15px] font-extrabold ${sent ? "bg-mist text-ink-3" : "bg-ember text-white"}`}
     >
       {sent ? "Nudged" : pending ? "…" : "👋 Nudge"}
     </motion.button>
@@ -1119,11 +1128,14 @@ function CravingPlanEditor({ b, me, compact }: { b: PactBundle; me: Me; compact?
 // ───────────────────────── solo invite ─────────────────────────
 
 function SoloInvite({ b }: { b: PactBundle }) {
+  const someoneLeft = b.allMembers.length > 1;
   return (
     <section className="rounded-[24px] bg-ink p-5 text-white">
-      <p className="text-[20px] leading-tight font-extrabold">It&apos;s just you so far.</p>
+      <p className="text-[20px] leading-tight font-extrabold">{someoneLeft ? "It's just you now." : "It's just you so far."}</p>
       <p className="mt-1.5 text-[15px] leading-snug text-white/70">
-        Send the link to a partner or your group. Everyone has their own good days, and you see the total between you.
+        {someoneLeft
+          ? "The good days of anyone who left stay in the total. Send the link if you want someone to join you."
+          : "Send the link to a partner or your group. Everyone has their own good days, and you see the total between you."}
       </p>
       <ShareInvite
         code={b.pact.invite_code}

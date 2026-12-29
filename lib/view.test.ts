@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PactBundle } from "./data";
 import { addDays } from "./dates";
 import { goodDaysState } from "./good-days";
-import { betweenText, breakTitle, didTheirPart, inviteText, needsMe, owesYesterdayAnswer, pactName, progressText, statusLine, yesterdayAsk } from "./view";
+import { betweenText, breakTitle, didTheirPart, inviteText, needsMe, notStartedText, owesYesterdayAnswer, pactName, progressText, statusLine, yesterdayAsk } from "./view";
 
 // week.ts has its own tests: here it only matters that its note is used, and what's said around it
 vi.mock("./week", async (original) => ({
@@ -249,5 +249,22 @@ describe("inviteText", () => {
       expect(text).toBe("🔥 Join my pact. Every good day counts.");
     }
     expect(inviteText({ title: "", emoji: "" })).toBe("Join my pact. Every good day counts.");
+  });
+});
+
+describe("someone with no entry yet", () => {
+  const made = "2026-11-10T09:00:00.123456+00:00";
+  const text = (round: number, joined_at: string, yesterday = d(9)) => notStartedText({ pact: { round, created_at: made } as PactBundle["pact"], yesterday }, { joined_at });
+
+  it("just joined, unless they came along from the round before", () => {
+    expect(text(1, made)).toBe("Just joined");
+    expect(text(2, made)).toBe("Not yet");
+    // joined round 2 with the link
+    expect(text(2, "2026-11-10T11:30:00+00:00")).toBe("Just joined");
+  });
+
+  it("hasn't started, after a day or two", () => {
+    expect(text(1, made, d(11))).toBe("Hasn't started yet");
+    expect(text(2, made, d(11))).toBe("Hasn't started yet");
   });
 });

@@ -248,6 +248,17 @@ function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
   return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${inSentence(subjectOf(pact))}`, tone: "done" };
 }
 
+/** Go again brings everyone along, in the moment the new round is made: they didn't just join. */
+export function cameAlong(pact: Pick<PactBundle["pact"], "round" | "created_at">, m: Pick<Member, "joined_at">) {
+  return pact.round > 1 && Date.parse(m.joined_at) <= Date.parse(pact.created_at);
+}
+
+/** The roster's words for someone with no entry yet. */
+export function notStartedText(b: Pick<PactBundle, "pact" | "yesterday">, m: Pick<Member, "joined_at">) {
+  if (m.joined_at.slice(0, 10) < b.yesterday) return "Hasn't started yet";
+  return cameAlong(b.pact, m) ? "Not yet" : "Just joined";
+}
+
 /** Break pacts: does this person still need to answer for yesterday? */
 export function owesYesterdayAnswer(b: Pick<PactBundle, "goodDays">, userId: string) {
   return b.goodDays.kind === "break" && yesterdayOpen(b.goodDays, userId);
