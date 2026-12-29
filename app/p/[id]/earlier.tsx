@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { setDays } from "@/lib/client-actions";
 import { ValueInput } from "@/components/measure-input";
 import { Sheet } from "@/components/sheet";
+import { GOOD_TILE, HAD_TILE, TileGlyph } from "@/components/tiles";
 import { toast } from "@/components/toast";
 import { canChangeDay, catchUpRun, previewText, showsAsChanged, type DayAnswer, type EmptyRun } from "@/lib/activity";
 import type { PactBundle } from "@/lib/data";
@@ -39,7 +40,7 @@ function canPick(b: PactBundle, me: string, day: Day, canYesterday: boolean) {
 
 const LOOK: Record<Look, CSSProperties> = {
   good: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
-  bad: { backgroundColor: "#ffe2db", color: "#c4381b" },
+  bad: HAD_TILE,
   empty: { boxShadow: "inset 0 0 0 1.5px var(--color-ink-3)", color: "var(--color-ink-2)" },
   off: {
     boxShadow: "inset 0 0 0 1.5px var(--color-line)",
@@ -50,6 +51,9 @@ const LOOK: Record<Look, CSSProperties> = {
   today: { boxShadow: "inset 0 0 0 2px var(--color-ink)", color: "var(--color-ink)" },
   locked: { color: "var(--color-ink-3)", opacity: 0.45 },
 };
+
+/** break pacts use the tile colours; build pacts keep their own */
+const lookStyle = (b: PactBundle, look: Look) => (b.pact.kind === "break" && look === "good" ? GOOD_TILE : LOOK[look]);
 
 /** your round, oldest first, columns starting on the pact's own weekday; tap a day you can fill in or change */
 export function RoundCalendar({ b, me, canYesterday, onPick }: { b: PactBundle; me: string; canYesterday: boolean; onPick: (d: Day) => void }) {
@@ -70,10 +74,11 @@ export function RoundCalendar({ b, me, canYesterday, onPick }: { b: PactBundle; 
               disabled={!tappable}
               onClick={() => onPick(d)}
               aria-label={`${formatDay(d, { weekday: "long", day: "numeric", month: "long" })}: ${said[look]}`}
-              className="flex aspect-square items-center justify-center rounded-[10px] text-[12px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-[var(--pact)] disabled:cursor-default"
-              style={LOOK[look]}
+              className="flex aspect-square flex-col items-center justify-center rounded-[10px] text-[12px] leading-tight font-bold outline-none focus-visible:ring-2 focus-visible:ring-[var(--pact)] disabled:cursor-default"
+              style={lookStyle(b, look)}
             >
               {Number(d.slice(8))}
+              {b.pact.kind === "break" && (look === "good" || look === "bad") && <TileGlyph look={look === "good" ? "good" : "had"} className="h-2.5 w-2.5" />}
             </button>
           );
         })}
@@ -81,7 +86,7 @@ export function RoundCalendar({ b, me, canYesterday, onPick }: { b: PactBundle; 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-bold text-ink-3">
         {legend.map((k) => (
           <span key={k} className="flex items-center gap-1.5">
-            <i className="inline-block h-3 w-3 rounded-[4px]" style={LOOK[k]} />
+            <i className="inline-block h-3 w-3 rounded-[4px]" style={lookStyle(b, k)} />
             {capitalize(said[k])}
           </span>
         ))}
