@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { getOverview } from "@/lib/admin";
 import { clock } from "@/lib/admin-format";
 import { formatDay } from "@/lib/dates";
+import { goodDaysText } from "@/lib/good-days";
 import { Card, PageTitle, Row, Skeleton, StatusBadge } from "./ui";
 
 export const metadata = { title: "Overview" };
@@ -96,21 +97,21 @@ async function Overview() {
 
       <div className="flex flex-wrap gap-4">
         <Card className="min-w-0 flex-[1_1_340px]">
-          <h2 className="mb-2 text-[18px] font-bold">Longest live chains</h2>
-          {o.topChains.length ? (
-            o.topChains.map((c) => (
+          <h2 className="mb-2 text-[18px] font-bold">Most good days, live pacts</h2>
+          {o.mostGood.length ? (
+            o.mostGood.map((c) => (
               <Link key={c.id} href={`/admin/pacts/${c.id}`} className="flex min-h-11 items-center justify-between gap-3 border-b border-mist py-2 font-semibold hover:text-blue">
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span className="text-[20px]">{c.emoji}</span>
                   <span className="truncate">{c.name}</span>
                 </span>
                 <span className="tnum shrink-0">
-                  {c.streak} {c.unit}
+                  {goodDaysText(c.good)}
                 </span>
               </Link>
             ))
           ) : (
-            <p className="text-ink-2">No live chains yet.</p>
+            <p className="text-ink-2">No good days in a live pact yet.</p>
           )}
         </Card>
         <Card className="flex min-w-0 flex-[1_1_280px] flex-col">
@@ -118,9 +119,9 @@ async function Overview() {
           <Row label={<StatusBadge status="in" />}>{o.todayCounts.in}</Row>
           <Row label={<StatusBadge status="waiting" />}>{o.todayCounts.waiting}</Row>
           <Row label={<StatusBadge status="late" />}>{o.todayCounts.late}</Row>
-          <Row label={<StatusBadge status="broken" />}>{o.todayCounts.broken}</Row>
-          <Row label="People who owe yesterday">{o.todayCounts.owingYesterday}</Row>
-          <Row label="Freezes used, last 7 days">{o.todayCounts.freezesWeek}</Row>
+          <Row label={<StatusBadge status="quiet" />}>{o.todayCounts.quiet}</Row>
+          <Row label="People with yesterday open">{o.todayCounts.owingYesterday}</Row>
+          <Row label="People gone quiet">{o.todayCounts.peopleQuiet}</Row>
         </Card>
         <Card className="flex min-w-0 flex-[1_1_280px] flex-col gap-3.5">
           <h2 className="text-[18px] font-bold">Live pact mix</h2>

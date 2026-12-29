@@ -252,7 +252,7 @@ export function PushCard({ partner }: { partner?: string }) {
       <p className="pr-8 text-[19px] leading-tight font-extrabold">
         {state === "needs-install" ? `Add Do it. to your Home Screen so ${who} can nudge you` : `Let ${who} nudge you`}
       </p>
-      <p className="mt-1.5 text-[15px] text-white/70">You&apos;ll hear when someone checks in, and when the chain is at risk.</p>
+      <p className="mt-1.5 text-[15px] text-white/70">You&apos;ll hear when someone checks in, and get a reminder if you forget.</p>
       <button
         disabled={busy}
         onClick={() => (state === "needs-install" ? setInstallOpen(true) : enable())}

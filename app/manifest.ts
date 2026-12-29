@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "Do it.",
     short_name: "Do it.",
-    description: "Pick a goal, pick your people, and keep the chain going together.",
+    description: "Pick a goal, pick your people, and make every good day count.",
     start_url: "/",
     scope: "/",
     display: "standalone",

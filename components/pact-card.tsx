@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { PactBundle } from "@/lib/data";
-import { answerOn, didTheirPart, isPaused, needsMe, owesMakeUp, pausingSoon, progressText, statusLine, streakUnit } from "@/lib/view";
+import { answerOn, betweenText, didTheirPart, needsMe, progressText, statusLine } from "@/lib/view";
 import { Avatar } from "./avatar";
 import { buildLanes } from "@/lib/lanes";
 import { buildTokens } from "@/lib/tokens";
@@ -10,15 +10,17 @@ import { WeekSquares } from "./week-strip";
 import { weekDays } from "@/lib/week";
 
 export function PactCard({ b, me }: { b: PactBundle; me: string }) {
+  const g = b.goodDays;
   const line = statusLine(b, me);
   const mine = needsMe(b, me);
   const isBreak = b.pact.kind === "break";
-  const makeUp = !isBreak && owesMakeUp(b, me);
-  const ended = b.state.phase === "ended";
-  const lanes = isBreak ? null : buildLanes({ pact: b.pact, state: b.state, members: b.members, me, today: b.today, light: ended, checkins: b.checkins });
+  const ended = g.phase === "ended";
+  const good = g.people[me]?.good ?? 0;
+  const between = g.phase === "upcoming" ? null : betweenText(g);
+  const lanes = isBreak ? null : buildLanes({ pact: b.pact, goodDays: g, members: b.members, me, today: b.today, light: ended });
   // weekly build pacts: your week, day by day, so it's clear where it ends
-  const week = !isBreak ? weekDays(b, me) : null;
-  const tokens = isBreak ? buildTokens({ pact: b.pact, phase: b.state.phase, userId: me, checkins: b.checkins, misses: b.misses, today: b.today }) : null;
+  const week = !isBreak ? weekDays(g, me) : null;
+  const tokens = isBreak ? buildTokens({ pact: b.pact, phase: g.phase, userId: me, checkins: b.checkins, misses: b.misses, today: b.today }) : null;
 
   return (
     <Link
@@ -38,16 +40,17 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
         <div className="min-w-0 flex-1 pt-0.5">
           <h3 className="truncate text-[20px] leading-tight font-extrabold tracking-tight">{b.pact.title}</h3>
           <p className="mt-0.5 text-[14px] font-medium opacity-75">{progressText(b)}</p>
+          {between && !ended && <p className="text-[14px] font-medium opacity-75">{between}</p>}
         </div>
-        {b.state.phase !== "upcoming" && <div className="text-right">
-          <p className="display tnum text-[44px] font-extrabold">{ended ? b.state.best : b.state.streak}</p>
-          <p className="-mt-0.5 text-[12px] font-semibold opacity-75">
-            {ended ? "best" : streakUnit(b, b.state.streak)}
-          </p>
-        </div>}
+        {g.phase !== "upcoming" && (
+          <div className="shrink-0 text-right">
+            <p className="display tnum text-[44px] font-extrabold">{good}</p>
+            <p className="-mt-0.5 text-[12px] font-semibold opacity-75">good {good === 1 ? "day" : "days"}</p>
+          </div>
+        )}
       </div>
 
-      {b.state.phase !== "upcoming" && (
+      {g.phase !== "upcoming" && (
         <div className="mt-4">
           {tokens ? <TokenStrip model={tokens} pactId={b.pact.id} light={ended} /> : lanes && <StraightLanes model={lanes} pactId={b.pact.id} />}
         </div>
@@ -68,19 +71,12 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
               src={m.avatar_url}
               size={30}
               ring="#fff"
-              done={!ended && b.state.phase === "active" && (isBreak ? answerOn(b, m.user_id, b.today) === "yes" : didTheirPart(b, m.user_id))}
-              paused={b.state.phase !== "active" ? undefined : isPaused(b, m.user_id) ? "now" : m.user_id !== me && pausingSoon(b, m.user_id) ? "soon" : undefined}
+              done={g.phase === "active" && (isBreak ? answerOn(b, m.user_id, b.today) === "yes" : didTheirPart(b, m.user_id))}
             />
           ))}
         </div>
         <p className="min-w-0 flex-1 text-[15px] leading-snug font-semibold">{line.text}</p>
-        {makeUp ? (
-          <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[13px] font-extrabold text-ink">Make up</span>
-        ) : b.state.repair && !b.state.late ? (
-          <span className="shrink-0 rounded-full bg-ice px-3 py-1.5 text-[13px] font-extrabold text-ink">Freeze</span>
-        ) : (
-          mine && <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[13px] font-extrabold text-ink">{isBreak ? "Answer" : "Your turn"}</span>
-        )}
+        {mine && <span className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-extrabold text-ink ${ended ? "bg-mist" : "bg-white"}`}>{isBreak ? "Answer" : "Your turn"}</span>}
       </div>
     </Link>
   );

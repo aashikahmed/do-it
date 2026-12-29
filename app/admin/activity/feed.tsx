@@ -9,9 +9,8 @@ export type EventView = ActivityEvent & { when: string; exact: string };
 
 const FILTERS: { id: string; label: string; kinds: EventKind[] | null }[] = [
   { id: "all", label: "Everything", kinds: null },
-  { id: "checkin", label: "Check-ins", kinds: ["checkin", "makeup"] },
-  { id: "miss", label: "Misses", kinds: ["miss"] },
-  { id: "freeze", label: "Freezes", kinds: ["freeze"] },
+  { id: "checkin", label: "Check-ins", kinds: ["checkin"] },
+  { id: "miss", label: "Gave in, or didn't do it", kinds: ["miss"] },
   { id: "nudge", label: "Nudges", kinds: ["nudge"] },
   { id: "heart", label: "Hearts", kinds: ["heart"] },
   { id: "people", label: "Sign-ups and joins", kinds: ["signup", "join", "leave"] },
@@ -20,9 +19,7 @@ const FILTERS: { id: string; label: string; kinds: EventKind[] | null }[] = [
 
 const DOT: Record<EventKind, string> = {
   checkin: "bg-sun",
-  makeup: "bg-sun ring-2 ring-[#e09a00] ring-inset",
   miss: "border-2 border-ember bg-paper",
-  freeze: "bg-ice",
   nudge: "bg-ember",
   heart: "bg-rose",
   join: "bg-blue",

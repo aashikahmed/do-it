@@ -1,90 +1,16 @@
-// Where someone stands in the week in progress, on a weekly build pact. Pure: the screens and the reminder cron
-// both read it, so what the app says and what a push says always agree.
+// A weekly pact's weeks: which day they end, what someone still needs this week, and the week day by day. Pure: where
+// someone stands comes from lib/good-days.ts, which the reminder cron reads too, so the app and the pushes agree.
 //
 // A pact's weeks start on its start day (start on a Wednesday and weeks run Wednesday to Tuesday), so we always
-// name the day a week ends. "Tight" is when every day left is needed; "short" is when the target can't be reached
-// anymore, and then what the week's end brings mirrors the engine in lib/streak.ts (a freeze, a pause, or a break).
-// Break pacts never get any of this: we never chase someone about a habit they're giving up.
+// name the day a week ends. The target is a pace: missing it takes nothing away, and days past it still count.
+// Break pacts get no note about their pace: we never chase someone about a habit they're giving up.
 
 import { addDays, diffDays, formatDay, weekdayOf, type Day } from "./dates";
-import type { Cadence, Kind, PactState } from "./streak";
-
-export type WeekPace = "done" | "ok" | "tight" | "short";
-
-/**
- * What the week's end brings for someone who can't make the target anymore (same meanings as LateOutcome):
- * freeze: one of their own freezes covers it. quiet: nothing logged all week, so it's covered and they're paused
- * from next week (one check-in avoids the pause). out: no freezes left, so they're paused. break: nobody else can
- * keep the week and they can't pay, so the streak ends.
- */
-export type ShortOutcome = "freeze" | "quiet" | "out" | "break";
-
-export interface WeekOutlook {
-  start: Day;
-  end: Day;
-  count: number;
-  need: number;
-  /** check-ins still to go */
-  togo: number;
-  /** days left in the week, today included */
-  daysLeft: number;
-  doneToday: boolean;
-  /** days still free for a check-in: the days left, less today once it's logged */
-  room: number;
-  pace: WeekPace;
-  /** today is the week's last day */
-  lastDay: boolean;
-  /** short only */
-  ifShort: ShortOutcome | null;
-}
-
-type Inputs = {
-  pact: { cadence: Cadence; kind?: Kind | null };
-  state: Pick<PactState, "phase" | "current" | "need" | "periods" | "freezesLeftBy">;
-  checkins: { user_id: string; day: Day }[];
-  today: Day;
-};
-
-/** the bare numbers for one person in the current week */
-function pace(b: Inputs, userId: string) {
-  const cur = b.state.current!;
-  const need = Math.min(b.state.need, diffDays(cur.start, cur.end) + 1);
-  const count = cur.counts[userId] ?? 0;
-  const doneToday = b.checkins.some((c) => c.user_id === userId && c.day === b.today);
-  const daysLeft = diffDays(b.today, cur.end) + 1;
-  const room = daysLeft - (doneToday ? 1 : 0);
-  const togo = Math.max(0, need - count);
-  const p: WeekPace = togo === 0 ? "done" : togo > room ? "short" : togo === room ? "tight" : "ok";
-  return { need, count, doneToday, daysLeft, room, togo, pace: p };
-}
-
-/**
- * Where this person stands in the current week, or null when it doesn't apply: not a weekly build pact, not
- * active, or they don't count this week (not started yet, paused, or just joined).
- */
-export function weekOutlook(b: Inputs, userId: string): WeekOutlook | null {
-  if (b.pact.cadence !== "weekly" || b.pact.kind === "break") return null;
-  const cur = b.state.current;
-  if (b.state.phase !== "active" || !cur || cur.rest || !cur.required.includes(userId)) return null;
-  const me = pace(b, userId);
-
-  let ifShort: ShortOutcome | null = null;
-  if (me.pace === "short") {
-    // anyone else who can still keep the week: the pact carries on with them
-    const keeping = cur.required.filter((u) => u !== userId && pace(b, u).pace !== "short");
-    const freezes = b.state.freezesLeftBy[userId] ?? 0;
-    const lastWeek = cur.index === b.state.periods.length - 1;
-    if (freezes <= 0) ifShort = keeping.length ? "out" : "break";
-    else if (me.count === 0 && keeping.length && !lastWeek) ifShort = "quiet";
-    else ifShort = "freeze";
-  }
-
-  return { start: cur.start, end: cur.end, ...me, lastDay: me.daysLeft === 1, ifShort };
-}
+import { dayKind, type GoodDays } from "./good-days";
 
 const weekday = (d: Day) => formatDay(d, { weekday: "long" });
 
-/** the last day of the week that `today` falls in, from the pact's dates alone (no state needed) */
+/** the last day of the week that `today` falls in, from the pact's dates alone */
 export function weekEndOn(pact: { start_date: Day; duration_days: number }, today: Day): Day {
   const offset = Math.max(0, diffDays(pact.start_date, today));
   const end = addDays(pact.start_date, Math.floor(offset / 7) * 7 + 6);
@@ -111,7 +37,7 @@ export function weekRange(start: Day, end: Day) {
 }
 
 /** the days still needed when every one counts: "today and tomorrow", "tomorrow", "every day until Tuesday" */
-export function daysNeeded(o: Pick<WeekOutlook, "room" | "doneToday" | "end">, today: Day) {
+export function daysNeeded(o: { room: number; doneToday: boolean; end: Day }, today: Day) {
   const first = o.doneToday ? addDays(today, 1) : today;
   if (o.room === 1) return dayName(first, today);
   if (o.room === 2) return `${dayName(first, today)} and ${dayName(addDays(first, 1), today)}`;
@@ -119,39 +45,25 @@ export function daysNeeded(o: Pick<WeekOutlook, "room" | "doneToday" | "end">, t
 }
 
 /**
- * One sentence on where someone stands this week, ending with a full stop, or null once they're done.
- * `name` is someone else's first name; leave it out for "you".
+ * One sentence on where someone stands this week, ending with a full stop. Null once they've met the target, when
+ * there's no week in progress, and on break pacts. `name` is someone else's first name; leave it out for "you".
  */
-export function weekNote(o: WeekOutlook, today: Day, name?: string): string | null {
-  const you = !name;
-  const who = name ?? "You";
-  const needs = you ? "need" : "needs";
-  const by = dayName(o.end, today);
-  switch (o.pace) {
-    case "done":
+export function weekNote(g: GoodDays, userId: string, name?: string): string | null {
+  const w = g.people[userId]?.week;
+  if (!g.week || !w || g.kind === "break") return null;
+  const { end, daysLeft } = g.week;
+  const needs = name ? `${name} needs` : "You need";
+  switch (w.pace) {
+    case "met":
       return null;
     case "ok":
-      return `${o.togo} more by ${weekday(o.end)}.`;
+      return daysLeft === 1 ? `${w.togo} more today.` : `${w.togo} more by ${weekday(end)}.`;
     case "tight":
-      if (o.lastDay) return `Last day of the week. ${who} ${needs} ${o.togo} more.`;
-      return `${who} ${needs} ${daysNeeded(o, today)}.`;
-    case "short":
-      switch (o.ifShort) {
-        case "quiet":
-          return `Nothing logged this week. One check-in by ${by === "today" ? "midnight" : by} and ${you ? "you aren't" : `${name} isn't`} paused.`;
-        case "out":
-          return `Can't make ${o.need} this week, and ${you ? "you're" : `${name}'s`} out of freezes, so ${you ? "you'll" : "they'll"} be paused.`;
-        case "break":
-          return `Can't make ${o.need} this week, and nobody can cover it. The streak ends ${by === "today" ? "tonight" : by}.`;
-        default:
-          return `Can't make ${o.need} this week. A freeze will cover it.`;
-      }
+      if (daysLeft === 1) return `Last day of the week. ${needs} ${w.togo} more.`;
+      return `${needs} ${daysNeeded({ room: w.room, doneToday: dayKind(g, userId, g.today) !== "today", end }, g.today)}.`;
+    case "out":
+      return `${w.count} of ${w.target} this week.`;
   }
-}
-
-/** does this note need attention (worded in ember on screen)? A freeze quietly covering a week doesn't. */
-export function weekAtRisk(o: WeekOutlook | null) {
-  return !!o && (o.pace === "tight" || (o.pace === "short" && o.ifShort !== "freeze"));
 }
 
 // ── choosing when a pact starts ──
@@ -185,36 +97,15 @@ export interface WeekDays {
 }
 
 /** One person's current week, day by day, on a weekly build pact; null otherwise. */
-export function weekDays(b: Pick<Inputs, "pact" | "checkins" | "today"> & { state: Pick<PactState, "phase" | "current" | "need"> }, userId: string): WeekDays | null {
-  if (b.pact.cadence !== "weekly" || b.pact.kind === "break") return null;
-  const cur = b.state.current;
-  if (b.state.phase !== "active" || !cur) return null;
-  const mine = new Set(b.checkins.filter((c) => c.user_id === userId).map((c) => c.day));
-  const days: WeekDays["days"] = [];
-  for (let d = cur.start; d <= cur.end; d = addDays(d, 1)) {
-    const mark: DayMark = mine.has(d) ? "in" : d < b.today ? "past" : d === b.today ? "open" : "future";
-    days.push({ day: d, letter: formatDay(d, { weekday: "narrow" }), mark, today: d === b.today });
-  }
-  return { start: cur.start, end: cur.end, days, count: days.filter((x) => x.mark === "in").length, need: Math.min(b.state.need, days.length) };
-}
-
-// ── pushes (build pacts only; the cron decides when) ──
-
-type Named = { emoji: string; title: string };
-
-/** The morning heads-up on a weekly build pact: the first day every day left is needed, or a silent week's last day. */
-export function weekHeadsUp(pact: Named, o: WeekOutlook, today: Day) {
-  if (o.pace !== "tight") return { title: `${pact.emoji} Last day of the week`, body: `Nothing logged for ${pact.title} this week. Check in once today to stay in.` };
-  if (o.lastDay) return { title: `${pact.emoji} Last day of the week`, body: `${pact.title}: one more today makes ${o.need} this week.` };
-  return {
-    title: `${pact.emoji} ${o.togo} to go, ${o.room} days left`,
-    body: `${pact.title}: your week ends ${dayName(o.end, today)}, so you need ${daysNeeded(o, today)}.`,
-  };
-}
-
-/** The evening push on a weekly build pact, on a day it's due (see weekHeadsUp). `until`: the deadline on their clock. */
-export function weekEvening(pact: Named, o: WeekOutlook, today: Day, until: string) {
-  if (o.pace !== "tight") return { title: `${pact.emoji} Check in once to stay in`, body: `Nothing logged for ${pact.title} this week. One check-in before ${until} and you won't be paused.` };
-  if (o.lastDay) return { title: `${pact.emoji} Last day of the week`, body: `${pact.title}: one more before ${until} makes ${o.need} this week.` };
-  return { title: `${pact.emoji} ${pact.title} is waiting on you`, body: `Your week ends ${dayName(o.end, today)}, so you need ${daysNeeded(o, today)}. Check in before ${until}.` };
+export function weekDays(g: GoodDays, userId: string): WeekDays | null {
+  const me = g.people[userId];
+  if (!g.week || !me || g.kind === "break") return null;
+  const { start, end } = g.week;
+  const from = diffDays(g.startDate, start);
+  const days = me.days.slice(from, diffDays(g.startDate, end) + 1).map((kind, i) => {
+    const day = addDays(start, i);
+    const mark: DayMark = kind === "good" ? "in" : day < g.today ? "past" : day === g.today ? "open" : "future";
+    return { day, letter: formatDay(day, { weekday: "narrow" }), mark, today: day === g.today };
+  });
+  return { start, end, days, count: days.filter((x) => x.mark === "in").length, need: Math.min(g.perWeek, days.length) };
 }
