@@ -51,12 +51,12 @@ No database change is expected. All of it derives from `checkins` and `misses`, 
 | Weekly outlook | Pace only: "1 more by Tuesday", "You need today and tomorrow" while it's still reachable. Once it isn't, the count so far, with no consequence |
 | Calendar and tokens (break pacts) | Leave the drawing alone, pull request 2 redesigns it. Only fix wording that mentions streaks |
 | Recap | "24 good days in 30", per person, plus the amounts it already shows. No best streak. Headlines don't grade a low number |
-| All rounds | The viewer's good days across rounds, and the total between everyone. No best streak |
+| All your days | The viewer's good days in every stretch, and the total between everyone. No best streak |
 | Evening push (build, today not logged) | Stays, without the threat: "One more makes 15." On weekly pacts only when a week is tight, or on the last day of a silent one |
 | Morning "yesterday is still open" push (build) | Stays, at most as often as now: you can still log it |
 | Weekly heads-up | Stays when a week turns tight and on the last day of a silent week, as information, without a consequence |
 | Freeze, pause and "streak broke" pushes | Gone |
-| Break morning push, nudges, "ask for help", finish push, joined, new round | Stay, reworded where they mention a streak or chain |
+| Break morning push, nudges, "ask for help", finish push, joined, more days added | Stay, reworded where they mention a streak or chain |
 | Create flow, Explore start sheet and levels, invite page, edit pact, settings help, alerts card, landing page, admin, `sw.js`, metadata | Remove every mention, explain good days where the old rules were explained. Landing headline: "Every good day counts." |
 
 Settled after the foundation was built:
@@ -103,6 +103,20 @@ Settled while building:
 - It can be tapped from three days before the end. The next stretch then starts the day after the end, otherwise today. Needs a new or changed `start_next_round()`.
 - Lanes show the last lap as a thin line inside the lane, and the break calendar shows earlier days as small tiles above a dated line. Gaps between stretches say "19 days off".
 - New people start at 0. People who left stay in the total. Someone who sat one out picks up their own number.
+
+Settled while building:
+- `keep_going()` is new and sits beside `start_next_round()`, which the live code still calls. A second tap finds the first one's days, whatever length it asked for, and says "Someone already added more days".
+- Only the person who added the days is announced, once. On a break pact the push says that the rules changed, not which, because that could name the habit.
+- The lengths offered are the pact's own and its neighbours. "Up to 54" leaves days off out.
+- A limit that comes down each week carries on from where it got to. Once it's at zero, the added days are "none at all".
+- Rules changed by hand leave everyone's own number alone. Only a level up moves the ones it has passed.
+- While the days you're on last, home shows only them. Joining in the last days joins the added ones too, and leaving leaves both.
+- On the first added day nobody is "new": people who brought good days are asked and reminded like on any other day.
+- "Lap 2" is only said on build pacts. With days off in between, the line says that instead.
+- The badge moment for a pact with earlier days has its own key on the device, so the first look after the release is quiet. The finish badge is from the first stretch someone finished.
+- Totals need days from stretches the viewer wasn't in. They're added up on the server, and only the numbers are sent.
+- After more than a week it's "Pick it up again".
+- Deleting a stretch takes its days out of everyone's number. An added one after it stays, and links to the one before.
 
 ## Pull request 4: cleanup
 
