@@ -23,6 +23,7 @@ import { addDays, formatDay, type Day } from "@/lib/dates";
 import { carriedRules } from "@/lib/keep-going";
 import { changedSince, draftOf, draftRules, editLock, lockText, rulesOf, ruleChanges, sameRules, startChoices, startLabel, trackText, type PactRules, type RuleDraft } from "@/lib/edit";
 import { unitFor } from "@/lib/measure";
+import { usePageLock } from "@/lib/page-lock";
 import { breakTitle, cadenceText, capitalize, firstName, inSentence, restDaysText, subjectOf } from "@/lib/view";
 import { weeksRun } from "@/lib/week";
 
@@ -99,13 +100,7 @@ function Editor({ b, me, onClose, next }: { b: PactBundle; me: string; onClose: 
   const over = end < b.today;
   const canSave = !busy && name.length > 0 && !missing && !(rulesDirty && over) && (!!next || lookDirty || rulesDirty);
 
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
+  usePageLock();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && (at ? setPanel(null) : onClose());
     window.addEventListener("keydown", onKey);
