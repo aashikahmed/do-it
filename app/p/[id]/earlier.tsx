@@ -17,7 +17,7 @@ import { capitalize } from "@/lib/view";
 import { DaySheet, shortDay } from "./activity";
 
 /**
- * Earlier days: your round as a calendar (the log sheet's Earlier tab) and the catch-up card for when you come back
+ * Earlier days: the pact's days as a calendar (the log sheet's Earlier tab) and the catch-up card for when you come back
  * after a few days with nothing logged. Both end in the same form as Change a day (set_day / set_days).
  */
 
@@ -55,7 +55,7 @@ const LOOK: Record<Look, CSSProperties> = {
 /** break pacts use the tile colours; build pacts keep their own */
 const lookStyle = (b: PactBundle, look: Look) => (b.pact.kind === "break" && look === "good" ? GOOD_TILE : LOOK[look]);
 
-/** your round, oldest first, columns starting on the pact's own weekday; tap a day you can fill in or change */
+/** the pact's days, oldest first, columns starting on the pact's own weekday; tap a day you can fill in or change */
 export function RoundCalendar({ b, me, canYesterday, onPick }: { b: PactBundle; me: string; canYesterday: boolean; onPick: (d: Day) => void }) {
   const days = pactDays(b.pact.start_date, b.pact.duration_days, b.today);
   const bad = b.pact.measure === "count" ? "over the limit" : "gave in";

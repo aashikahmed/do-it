@@ -8,7 +8,7 @@ import { refreshSoon } from "@/lib/refresh";
 
 /**
  * Keeps the screen current without pull-to-refresh: realtime changes to these pacts, and the day rolling over, both
- * trigger a soft refresh. `me`: also listen for being added to a pact (made on another device, "Go again").
+ * trigger a soft refresh. `me`: also listen for being added to a pact (made on another device, or kept going by someone else).
  * Coming back to the app is components/fresh.tsx.
  */
 export function Live({ pactIds, days = [], me }: { pactIds: string[]; days?: { tz: string; today: string }[]; me?: string }) {

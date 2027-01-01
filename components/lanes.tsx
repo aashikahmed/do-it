@@ -81,6 +81,8 @@ export function TrackLanes({ model }: { model: LanesModel }) {
           R,
           lane: T.path(0, T.length(R) + 18, R),
           segs: lane.segs.map((s) => ({ d: T.path(S(s.from, R), S(s.to, R), R), ...strokeFor(s.mark, lane) })),
+          // the lap before, thin along the inside of the lane
+          last: lane.last.map((x) => T.path(T.at(x.from, R - lw / 2 + 1.5, REF), T.at(x.to, R - lw / 2 + 1.5, REF), R - lw / 2 + 1.5)),
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- S only reads T, REF and total
@@ -95,10 +97,10 @@ export function TrackLanes({ model }: { model: LanesModel }) {
   const finishing = model.finished ? easeOut(run.post) : 0;
   const [fx, fy1] = T.pt(0, RIN);
   const [, fy2] = T.pt(0, ROUT);
-  const counts = model.lanes.map((l, k) => Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
+  const counts = model.lanes.map((l, k) => l.total - l.good + Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
   const legend = model.lanes.length > 4 ? model.lanes.slice(0, 3) : model.lanes;
   const more = model.lanes.length - legend.length + model.hidden;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.total)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
 
   return (
     <svg viewBox="0 0 320 200" role="img" aria-label={label} onClick={run.tap} className="block w-full cursor-pointer select-none">
@@ -125,6 +127,9 @@ export function TrackLanes({ model }: { model: LanesModel }) {
         const doneToday = lane.pos > model.today;
         return (
           <g key={lane.userId}>
+            {g.last.map((d, q) => (
+              <path key={q} d={d} fill="none" stroke={lane.color} strokeOpacity={0.8} strokeWidth={1.5} />
+            ))}
             <mask id={`${uid}-m${k}`} maskUnits="userSpaceOnUse" x={0} y={0} width={320} height={200}>
               <path d={g.lane} fill="none" stroke="#fff" strokeWidth={lw + 1} strokeDasharray={`${r1(Math.max(0.01, revealed))} 99999`} />
             </mask>
@@ -235,7 +240,7 @@ export function StraightLanes({ model, pactId }: { model: LanesModel; pactId: st
     { delay: 150, ms: (d) => 500 + 900 * Math.min(1, d / Math.max(1, model.total)), once: `doit-lanes-${pactId}` },
   );
   const { total } = model;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.total)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
   return (
     <svg viewBox={`0 0 300 ${H}`} role="img" aria-label={label} className="block w-full">
       {model.weekEnds.map((d) => {

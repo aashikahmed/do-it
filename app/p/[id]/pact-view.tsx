@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, setDay, startNextRound, undoCheckIn } from "@/lib/client-actions";
+import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, setDay, undoCheckIn } from "@/lib/client-actions";
 import { Avatar } from "@/components/avatar";
 import { HeartRow } from "@/components/hearts";
 import { Burst } from "@/components/burst";
@@ -22,16 +22,15 @@ import { canChangeDay } from "@/lib/activity";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
 import { diffDays, formatDay, type Day } from "@/lib/dates";
 import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
-import { betweenText, cadenceText, cameAlong, firstName, listNames, notStartedText, progressText, sinceDay, startsText, subjectOf, weekCount } from "@/lib/view";
+import { betweenText, cadenceText, cameAlong, firstName, listNames, notStartedText, progressText, sinceDay, startsText, stretchText, subjectOf, weekCount } from "@/lib/view";
 import { limitOn } from "@/lib/streak";
 import { dayName, daysNeeded, weekDays, weekNote, weekRange, weeksRun } from "@/lib/week";
 import { WeekDots, WeekLetters } from "@/components/week-strip";
 import { deadlineText, pactDeadline, tzFor } from "@/lib/reminders";
 import { useViewerTimeZone } from "@/components/time-zone";
 import { FEELS, formatAvg, formatValue, isBetter, progressStats, targetText, type Feel, type Tracking } from "@/lib/measure";
-import type { Series } from "@/lib/rounds";
 import { buildLanes } from "@/lib/lanes";
-import { badgeMoment, badgeNews, buildBadges, hasShelf, topBadge, type BadgesModel } from "@/lib/badges";
+import { badgeFor, badgeMoment, badgeNews, buildBadges, hasShelf, topBadge, type BadgesModel } from "@/lib/badges";
 import { buildTiles } from "@/lib/tiles";
 import { logAvatarTap } from "@/lib/track";
 import { ValueInput } from "@/components/measure-input";
@@ -42,12 +41,10 @@ import { NumberSheet } from "./number-sheet";
 import type { NumberLevel } from "@/lib/explore/levels";
 import { canSetNumber, hasNumber, numberOf, numbersDiffer, numberText, withOwnNumber } from "@/lib/own-number";
 import { EditSheet, EntryFields } from "./entry";
+import { AllDays, KeepGoing, LastDayCard, SplitBar, sinceText, type LevelUp } from "./keep-going";
 import { ProgressView } from "@/components/progress-view";
 
-/** The next level of the idea a finished pact came from. */
-type LevelUp = { name: string; text: string; weekly: boolean };
-
-export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle; me: Me; series: Series | null; levels: NumberLevel[]; up: LevelUp | null }) {
+export function PactView({ b: shared, me, levels, up }: { b: PactBundle; me: Me; levels: NumberLevel[]; up: LevelUp | null }) {
   // everything below words, charts and prefills the viewer's own number; editing the pact works on the shared one
   const b = useMemo(() => withOwnNumber(shared, me.id), [shared, me.id]);
   const { pact, members } = b;
@@ -60,7 +57,7 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
   const setBurst = useCallback((x: Moment) => setMoments((q) => ({ ...q, waiting: [...q.waiting, x] })), []);
   const burst = moments.waiting[0];
   useFinishMoment(b, me.id, setBurst);
-  const badges = useMemo(() => buildBadges(pact, b.goodDays, me.id), [pact, b.goodDays, me.id]);
+  const badges = useMemo(() => buildBadges(pact, b.goodDays, me.id, b.before.stretches), [pact, b.goodDays, me.id, b.before.stretches]);
   useBadgeMoment(b, me.id, badges, setBurst);
   const arriving = moments.waiting.find((x) => x.badge)?.badge ?? null;
   const momentDone = useCallback(() => setMoments((q) => ({ shown: q.shown + 1, waiting: q.waiting.slice(1) })), []);
@@ -69,7 +66,8 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
 
   return (
     <main data-color={pact.color} className="min-h-dvh pb-6">
-      <Live pactIds={[pact.id]} days={[{ tz: pact.timezone, today: b.today }]} />
+      {/* `me`: someone adding more days puts you in the pact after this one. The one before can still change your total. */}
+      <Live pactIds={pact.previous_id && b.before.last ? [pact.id, pact.previous_id] : [pact.id]} days={[{ tz: pact.timezone, today: b.today }]} me={me.id} />
       <Hero b={b} me={me} badges={badges} arriving={arriving} onMenu={() => setMenuOpen(true)} />
 
       {phase !== "upcoming" && (
@@ -93,20 +91,27 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
       {tab === "progress" ? (
         <div className="px-4 pt-3">
           <ProgressView b={b} me={me} />
+          {phase === "active" && (
+            <div className="mt-3">
+              <AllDays b={b} me={me.id} />
+            </div>
+          )}
         </div>
       ) : (
       <div className="space-y-3 px-4 pt-3">
         {yesterdayOpen(b.goodDays, me.id) && (pact.kind === "break" ? <AnswerCard b={b} me={me.id} onCelebrate={setBurst} /> : <ForgotCard b={b} me={me.id} onCelebrate={setBurst} />)}
+        <LastDayCard b={b} />
         <CatchUpCard b={b} me={me.id} />
         <ChangedCard b={shared} me={me.id} />
         {phase === "ended" ? (
           <>
             <Recap b={b} me={me} />
-            <GoAgain b={b} me={me} series={series} up={up} />
-            {series && series.rounds.length > 1 && <AllRounds b={b} series={series} />}
+            <KeepGoing b={shared} me={me.id} up={up} />
+            <AllDays b={b} me={me.id} />
           </>
         ) : (
           <>
+            <KeepGoing b={shared} me={me.id} up={up} />
             {isSolo && <SoloInvite b={b} />}
             {!isSolo && <PushCard partner={firstName(members.find((m) => m.user_id !== me.id)?.name ?? "")} />}
             <Roster b={shared} me={me} />
@@ -153,12 +158,15 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
 function Hero({ b, me, badges, arriving, onMenu }: { b: PactBundle; me: Me; badges: BadgesModel; arriving: number | null; onMenu: () => void }) {
   const { pact, goodDays } = b;
   const mine = goodDays.people[me.id];
-  const big = mine?.good ?? 0;
+  const big = mine?.total ?? 0;
+  // an earlier stretch of their own, whether or not it had a good day
+  const came = b.before.stretches.length > 0;
+  const brought = big - (mine?.good ?? 0);
   const between = betweenText(goodDays);
   const isBreak = pact.kind === "break";
   const lanes = useMemo(
-    () => (isBreak ? null : buildLanes({ pact, goodDays, members: b.members, me: me.id, today: b.today })),
-    [isBreak, pact, goodDays, b.members, me.id, b.today],
+    () => (isBreak ? null : buildLanes({ pact, goodDays, members: b.members, me: me.id, today: b.today, last: b.before.last })),
+    [isBreak, pact, goodDays, b.members, me.id, b.today, b.before.last],
   );
   const tiles = useMemo(() => (isBreak ? buildTiles(goodDays, me.id) : null), [isBreak, goodDays, me.id]);
   return (
@@ -192,7 +200,10 @@ function Hero({ b, me, badges, arriving, onMenu }: { b: PactBundle; me: Me; badg
       </div>
 
       {goodDays.phase === "upcoming" ? (
-        <p className="mt-6 text-[28px] leading-tight font-extrabold">{progressText(b)}</p>
+        <div className="mt-6">
+          <p className="text-[28px] leading-tight font-extrabold">{progressText(b)}</p>
+          {big > 0 && <p className="mt-2 text-[17px] font-bold">You carry on from {big}.</p>}
+        </div>
       ) : (
       <div className="mt-6 flex items-end justify-between gap-4">
         <div>
@@ -228,9 +239,11 @@ function Hero({ b, me, badges, arriving, onMenu }: { b: PactBundle; me: Me; badg
       </div>
       )}
 
+      {goodDays.phase !== "upcoming" && brought > 0 && <SplitBar before={brought} now={mine?.good ?? 0} />}
       {goodDays.phase !== "upcoming" && (
-        <div className="mt-6">
-          {tiles && <TileCalendar model={tiles} badges={badges} arriving={arriving} />}
+        <div className={brought > 0 ? "mt-4" : "mt-6"}>
+          {came && lanes && <p className="mb-2 text-[15px] font-bold">{b.before.gap ? sinceText(b) : `Lap ${b.before.lap}, ${sinceText(b).replace(/^S/, "s")}`}</p>}
+          {tiles && <TileCalendar before={b.before.stretches} since={sinceText(b)} model={tiles} badges={badges} arriving={arriving} />}
           {lanes && <TrackLanes model={lanes} />}
           {lanes && hasShelf(badges) && <BadgeShelf model={badges} arriving={arriving} className="mt-4 rounded-[24px] bg-ink p-3.5 text-white" />}
         </div>
@@ -261,11 +274,12 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
     // break pacts only nudge about yesterday; build pacts nudge anyone who hasn't done their part, new joiners too
     const canNudge = !isMe && g.phase === "active" && (askYesterday || (!isBreak && !done));
     const nudged = b.nudges.some((n) => n.from_user === me.id && n.to_user === m.user_id);
-    const about = isBreak ? "yesterday" : p.quietSince ? "back" : !p.started && !cameAlong(pact, m) ? "start" : done ? "yesterday" : "today";
+    const about = isBreak ? "yesterday" : p.quietSince ? "back" : !p.started && !p.total && !cameAlong(pact, m) ? "start" : done ? "yesterday" : "today";
 
     let status: string;
     let sub: string | null = null;
-    if (g.phase === "upcoming") status = isMe ? "Ready" : `Joined ${formatDay(m.joined_at.slice(0, 10), { day: "numeric", month: "short" })}`;
+    if (g.phase === "upcoming" && p.total) status = `Carries on from ${p.total}`;
+    else if (g.phase === "upcoming") status = isMe ? "Ready" : `Joined ${formatDay(m.joined_at.slice(0, 10), { day: "numeric", month: "short" })}`;
     else if (!p.started) {
       status = notStartedText(b, m);
       sub = canNudge ? "Get them going." : null;
@@ -276,6 +290,10 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
       const note = p.week?.pace === "out" ? null : weekNote(g, m.user_id, isMe ? undefined : first);
       sub = note ?? (askYesterday ? (isBreak ? "Hasn't answered for yesterday" : "Yesterday can still be logged") : null);
     }
+    // everyone's whole number, once some of it is from before these days
+    const joined = m.joined_at.slice(0, 10) > pact.start_date && !cameAlong(pact, m) ? `, joined ${formatDay(m.joined_at.slice(0, 10), { day: "numeric", month: "short" })}` : "";
+    const lately = p.total === p.good ? joined : p.good ? `, ${p.good} since ${formatDay(pact.start_date, { day: "numeric", month: "short" })}` : "";
+    const since = b.before.lap > 1 && g.phase === "active" ? `${goodDaysText(p.total)}${lately}` : null;
     // their days this week as dots, under the letters at the top of the list
     const days = weekDays(g, m.user_id);
     // beside the text the nudge buttons cut it off, so they go under it, and long names and statuses wrap
@@ -299,6 +317,7 @@ function Roster({ b, me }: { b: PactBundle; me: Me }) {
                 {isMe && <span className="font-medium text-ink-3"> (you)</span>}
               </p>
               <p className={`${fit} text-[15px] ${done ? "font-semibold text-ink" : "text-ink-2"}`}>{status}</p>
+              {since && <p className="text-[14px] leading-snug text-ink-2">{since}</p>}
               {numbers && <p className="text-[14px] leading-snug text-ink-2">Aims for {numberText(pact, numberOf(pact, m))}</p>}
               {days && <WeekDots week={days} />}
               {sub && <p className="text-[14px] leading-snug font-semibold text-ink-2">{sub}</p>}
@@ -566,7 +585,7 @@ function goodDayMoment(b: PactBundle, me: string, day: Day, subtitle?: string): 
 
 /** your number once `day` is a good one */
 function goodAfter({ goodDays: g }: PactBundle, me: string, day: Day) {
-  return (g.people[me]?.good ?? 0) + (dayKind(g, me, day) === "good" ? 0 : 1);
+  return (g.people[me]?.total ?? 0) + (dayKind(g, me, day) === "good" ? 0 : 1);
 }
 
 /** The line under a good day logged today: your week's pace, or how today stands with the others. */
@@ -586,7 +605,8 @@ function todayLine(b: PactBundle, me: string, words: { all: string; waiting: (na
 async function saveToday(b: PactBundle, me: string, e: Entry): Promise<Moment | false> {
   const { pact } = b;
   const tracked = pact.measure !== "none";
-  const prevBest = b.checkins.filter((c) => c.user_id === me && c.value !== null).reduce<number | null>((best, c) => (best === null || isBetter(pact.direction, c.value!, best) ? c.value! : best), null);
+  const values = [...b.before.values.map((c) => c.value), ...b.checkins.filter((c) => c.user_id === me && c.value !== null).map((c) => c.value!)];
+  const prevBest = values.reduce<number | null>((best, v) => (best === null || isBetter(pact.direction, v, best) ? v : best), null);
   const res = await checkIn({ pactId: pact.id, when: "today", value: tracked ? e.value : null, note: e.note, feel: e.feel });
   if (!res.ok) {
     toast(res.error, "error");
@@ -931,7 +951,7 @@ function BreakBar({ b, me, onCelebrate }: { b: PactBundle; me: Me; onCelebrate: 
 function stillYours(b: PactBundle, me: string, day: Day) {
   const g = b.goodDays;
   // "I gave in after all" takes back that day's own yes, and nothing else
-  const n = (g.people[me]?.good ?? 0) - (dayKind(g, me, day) === "good" ? 1 : 0);
+  const n = (g.people[me]?.total ?? 0) - (dayKind(g, me, day) === "good" ? 1 : 0);
   // is there still a day to come, or today itself after answering for yesterday?
   const more = b.today < g.endDate || (day < b.today && dayKind(g, me, b.today) === "today");
   const kept = n ? `Your ${goodDaysText(n)} ${n === 1 ? "is" : "are"} still yours.` : "";
@@ -1141,11 +1161,15 @@ function SoloInvite({ b }: { b: PactBundle }) {
 /**
  * A badge earned since this device last looked gets a full-screen moment, once. The first look on a device only takes
  * note of what's already there. The storage key is from when badges were called tokens: what people have seen stays seen.
+ * With good days from before, it's a key of its own, so that its first look is quiet too: a number that only got higher
+ * because earlier days are added to it is nothing to celebrate.
  */
 function useBadgeMoment(b: PactBundle, me: string, badges: BadgesModel, show: (x: Moment) => void) {
   const top = topBadge(badges);
   const ended = b.goodDays.phase === "ended";
-  const key = `doit-token-${b.pact.id}-${me}`;
+  const before = b.before.good[me] ?? 0;
+  const brought = badgeFor(before);
+  const key = `${before ? "doit-badge" : "doit-token"}-${b.pact.id}-${me}`;
   // also kept here, for browsers that store nothing
   const known = useRef<number | null>(null);
   useEffect(() => {
@@ -1155,7 +1179,7 @@ function useBadgeMoment(b: PactBundle, me: string, badges: BadgesModel, show: (x
       const saved = localStorage.getItem(key);
       if (saved !== null) seen = Math.max(seen ?? 0, Number(saved) || 0);
     } catch {}
-    const news = badgeNews({ top, seen, ended, opening });
+    const news = badgeNews({ top, seen, ended, opening, brought });
     const note = () => {
       known.current = news.seen;
       try {
@@ -1174,13 +1198,13 @@ function useBadgeMoment(b: PactBundle, me: string, badges: BadgesModel, show: (x
       opening ? 2400 : 900,
     );
     return () => clearTimeout(t);
-  }, [top, ended, key, show]);
+  }, [top, ended, key, brought, show]);
 }
 
-/** The first time you open a pact after it ends (within a week), it lands with a moment. */
+/** The first time you open a pact after it ends (within a week), it lands with a moment. Not when it's carrying on: then it isn't over. */
 function useFinishMoment(b: PactBundle, me: string, show: (x: Moment) => void) {
   const { pact, goodDays: g } = b;
-  const recent = g.phase === "ended" && diffDays(g.endDate, b.today) <= 7;
+  const recent = g.phase === "ended" && !b.next?.mine && diffDays(g.endDate, b.today) <= 7;
   const good = g.people[me]?.good ?? 0;
   const { total } = g.possible;
   useEffect(() => {
@@ -1204,27 +1228,29 @@ function useFinishMoment(b: PactBundle, me: string, show: (x: Moment) => void) {
 
 function Recap({ b, me }: { b: PactBundle; me: Me }) {
   const { pact, goodDays: g } = b;
-  const good = g.people[me.id]?.good ?? 0;
+  const { good = 0, total: all = 0 } = g.people[me.id] ?? {};
   const { total } = g.possible;
   const between = betweenText(g);
   const mine = b.checkins.filter((c) => c.user_id === me.id && c.value !== null).map((c) => ({ day: c.day, value: c.value as number }));
   const stats = pact.measure !== "none" && mine.length ? progressStats(mine, pact.direction, pact.start_date) : null;
   const per = b.allMembers
-    .filter((m) => g.people[m.user_id].here || g.people[m.user_id].good > 0)
+    .filter((m) => g.people[m.user_id].here || g.people[m.user_id].total > 0)
     .map((m) => {
       const vals = b.checkins.filter((c) => c.user_id === m.user_id && c.value !== null).map((c) => c.value as number);
       const best = vals.length ? vals.reduce((x, v) => (isBetter(pact.direction, v, x) ? v : x), vals[0]) : null;
       const sums = pact.measure === "count" || pact.measure === "distance" || (pact.measure === "time" && pact.direction === "up");
-      const extra = !vals.length || pact.measure === "none" || pact.kind === "break" ? "" : sums ? `, ${formatValue(pact, vals.reduce((x, v) => x + v, 0))} total` : `, best ${formatValue(pact, best!)}`;
-      return { m, good: g.people[m.user_id].good, extra };
+      // next to a number that reaches further back, a total of only these days would mislead
+      const extra = !vals.length || b.before.lap > 1 || pact.measure === "none" || pact.kind === "break" ? "" : sums ? `, ${formatValue(pact, vals.reduce((x, v) => x + v, 0))} total` : `, best ${formatValue(pact, best!)}`;
+      return { m, good: g.people[m.user_id].total, extra };
     })
     .sort((a, z) => z.good - a.good);
 
   return (
     <section className="rounded-[24px] bg-paper p-5">
-      <p className="display text-[48px] font-extrabold">{good >= total ? "Every single one." : "That's a wrap."}</p>
+      <p className="display text-[48px] font-extrabold">{good >= total ? "Every single one." : b.next?.mine ? `${pact.duration_days} days done.` : "That's a wrap."}</p>
       <p className="mt-3 text-[16px] text-ink-2">
-        {goodDaysText(good)} in {total}.{between && ` ${between}.`}
+        {stretchText(g, me.id)}.{all > good && ` That makes ${all}.`}
+        {between && ` ${between}.`}
       </p>
 
       {stats && stats.change !== null && (
@@ -1264,118 +1290,6 @@ function Recap({ b, me }: { b: PactBundle; me: Me }) {
     </section>
   );
 }
-
-/** Go again: the next round with the same settings and the same people, or a way into it if it's already on. */
-function GoAgain({ b, me, series, up }: { b: PactBundle; me: Me; series: Series | null; up: LevelUp | null }) {
-  const { pact, members } = b;
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const inIt = members.some((m) => m.user_id === me.id);
-  const next = series?.next;
-
-  if (next) {
-    return (
-      <section className="rounded-[24px] bg-[var(--pact)] p-5 text-[var(--pact-ink)]">
-        <p className="display text-[32px] font-extrabold">Round {next.round} is on.</p>
-        <Link href={`/p/${next.id}`} className="mt-4 flex h-14 items-center justify-center rounded-2xl bg-white text-[17px] font-extrabold text-ink active:scale-[0.98]">
-          Open round {next.round}
-        </Link>
-      </section>
-    );
-  }
-  if (!inIt) return null;
-
-  const group = members.length > 1;
-  async function go(levelUp = false) {
-    setBusy(true);
-    const res = await startNextRound(pact.id, levelUp);
-    if (!res.ok) {
-      setBusy(false);
-      return toast(res.error, "error");
-    }
-    router.push(`/p/${res.data!.id}`);
-  }
-
-  return (
-    <section className="rounded-[24px] bg-[var(--pact)] p-5 text-[var(--pact-ink)]">
-      <p className="display text-[32px] font-extrabold">Go again?</p>
-      <p className="mt-2 text-[16px] font-medium opacity-85">
-        Round {pact.round + 1}: same pact{group ? ", same people" : ""}, starting today. {cadenceText(pact)}.
-        {/* a new round's weeks start on the day it starts, which may not be this round's weekday */}
-        {pact.cadence === "weekly" && ` Weeks will run ${weeksRun(b.today)}.`}
-      </p>
-      <button
-        onClick={() => go()}
-        disabled={busy}
-        className="mt-5 flex h-14 w-full items-center justify-center rounded-2xl bg-white text-[17px] font-extrabold text-ink transition-transform active:scale-[0.98] disabled:opacity-70"
-      >
-        {busy ? "Starting…" : "Go again"}
-      </button>
-      {up && (
-        <button
-          onClick={() => go(true)}
-          disabled={busy}
-          className="mt-2 w-full rounded-2xl bg-white/20 px-4 py-3 text-center transition-transform active:scale-[0.98] disabled:opacity-70"
-        >
-          <span className="block text-[17px] font-extrabold">One level up: {up.name.toLowerCase()}</span>
-          <span className="mt-0.5 block text-[14px] font-medium opacity-85">
-            {up.text}.{up.weekly ? ` Weeks will run ${weeksRun(b.today)}.` : ""}
-          </span>
-        </button>
-      )}
-      {group && <p className="mt-3 text-center text-[13px] font-medium opacity-75">Everyone still in it comes along and gets a heads-up.</p>}
-      <Link href="/new" className="mt-2 flex h-11 items-center justify-center text-[15px] font-bold underline-offset-4 opacity-90 hover:underline">
-        Start something new
-      </Link>
-    </section>
-  );
-}
-
-/** Lifetime totals once a pact has more than one round. */
-function AllRounds({ b, series }: { b: PactBundle; series: Series }) {
-  const { pact } = b;
-  const n = series.rounds.length;
-  return (
-    <section className="rounded-[24px] bg-paper p-5">
-      <h2 className="text-[17px] font-extrabold">All rounds</h2>
-      <p className="display tnum mt-3 text-[44px] font-extrabold">{series.good}</p>
-      <p className="text-[16px] font-semibold text-ink-2">
-        good {series.good === 1 ? "day" : "days"} across {n} rounds.{series.between > series.good && ` ${series.between} between you.`}
-      </p>
-      {series.mine && (
-        <p className="mt-3 text-[15px] text-ink-2">
-          You went from {formatAvg(pact, series.mine.from)} to {formatAvg(pact, series.mine.to)} on average since round {series.rounds[0].round}.
-        </p>
-      )}
-      <ul className="mt-4 divide-y divide-line">
-        {series.rounds.map((r) => {
-          const here = r.id === pact.id;
-          const row = (
-            <>
-              <span className={`text-[15px] font-bold ${here ? "" : "text-ink-2"}`}>Round {r.round}</span>
-              <span className="flex-1 text-[14px] text-ink-3">{formatDay(r.start, { day: "numeric", month: "short" })}</span>
-              <span className="tnum text-[15px] font-semibold">
-                {r.good} in {r.possible}
-              </span>
-            </>
-          );
-          return (
-            <li key={r.id}>
-              {here ? (
-                <div className="flex items-center gap-3 py-3">{row}</div>
-              ) : (
-                <Link href={`/p/${r.id}`} className="flex items-center gap-3 py-3">
-                  {row}
-                </Link>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 
 // ───────────────────────── menu ─────────────────────────
 
@@ -1436,15 +1350,26 @@ function MenuSheet({ b, me, open, onClose, onEdit, onNumber }: { b: PactBundle; 
           Edit pact
         </button>
       )}
+      {confirm && <p className="mt-5 text-[14px] leading-snug text-ink-2">{goingText(b, me.id, owner)}</p>}
       <button
         disabled={busy}
         onClick={() => (confirm ? leave() : setConfirm(true))}
-        className={`${owner && b.goodDays.phase !== "ended" ? "mt-2" : "mt-5"} h-14 w-full rounded-2xl text-[16px] font-bold ${confirm ? "bg-ember text-white" : "text-ember"}`}
+        className={`${confirm || (owner && b.goodDays.phase !== "ended") ? "mt-2" : "mt-5"} h-14 w-full rounded-2xl text-[16px] font-bold ${confirm ? "bg-ember text-white" : "text-ember"}`}
       >
         {confirm ? (owner ? "Tap again to delete it for everyone" : "Tap again to leave") : owner ? "Delete pact" : "Leave pact"}
       </button>
     </Sheet>
   );
+}
+
+/** What leaving or deleting does to the numbers, before the second tap. */
+function goingText(b: PactBundle, me: string, owner: boolean) {
+  const { good = 0, total = 0 } = b.goodDays.people[me] ?? {};
+  if (!owner) return total ? `Your ${goodDaysText(total)} ${total === 1 ? "stays" : "stay"} in the total between everyone.` : "You can't rejoin a pact you've left.";
+  const days = `${formatDay(b.pact.start_date, { day: "numeric", month: "short" })} to ${formatDay(b.goodDays.endDate, { day: "numeric", month: "short" })}`;
+  if (total > good) return `This deletes ${days} and takes those days out of everyone's number. Yours goes back to ${total - good}.`;
+  if (b.next) return `This deletes ${days} and takes those days out of everyone's number. The days after them stay.`;
+  return "This deletes everyone's good days in it. You can't undo it.";
 }
 
 function howItWorks(b: PactBundle) {
@@ -1454,6 +1379,7 @@ function howItWorks(b: PactBundle) {
     !isBreak ? "Every day you check in is a good day." : pact.measure === "count" ? "Every day within your limit is a good day." : "Every day you stay off it is a good day.",
     isBreak ? "A day you gave in takes nothing away: the good days you have stay yours." : "A day without one takes nothing away: the good days you have stay yours.",
     pact.cadence === "weekly" && `The ${pact.times_per_week} a week is a pace. Days past it still count, and a slower week costs nothing.`,
+    b.before.lap > 1 && "Good days from before carry on, so your number only goes up.",
     b.members.length > 1 && "Everyone has their own number, and you see the total between you.",
     isBreak ? "You can answer until midnight the next day, and change earlier days in Progress." : "Forgot to log? You can still log yesterday until midnight, and change earlier days in Progress.",
     isBreak && "Notifications only come in the morning, and never say what the pact is about.",

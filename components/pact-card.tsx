@@ -16,7 +16,7 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
   const mine = needsMe(b, me);
   const isBreak = b.pact.kind === "break";
   const ended = g.phase === "ended";
-  const good = g.people[me]?.good ?? 0;
+  const good = g.people[me]?.total ?? 0;
   const between = g.phase === "upcoming" ? null : betweenText(g);
   const lanes = isBreak ? null : buildLanes({ pact: b.pact, goodDays: g, members: b.members, me, today: b.today, light: ended });
   // weekly build pacts: your week, day by day, so it's clear where it ends
@@ -57,7 +57,7 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
       {g.phase !== "upcoming" && (
         <div className="mt-4">
           {isBreak ? (
-            <TileWeek model={buildTiles(g, me)} badges={buildBadges(b.pact, g, me)} pactId={b.pact.id} pace={pace} ended={ended} />
+            <TileWeek model={buildTiles(g, me)} badges={buildBadges(b.pact, g, me, b.before.stretches)} pactId={b.pact.id} pace={pace} ended={ended} />
           ) : (
             lanes && <StraightLanes model={lanes} pactId={b.pact.id} />
           )}
