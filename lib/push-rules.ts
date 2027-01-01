@@ -51,10 +51,8 @@ export interface Reminders {
  */
 function mayRemind(g: GoodDays, userId: string) {
   if (!canRemind(g, userId)) return false;
-  const since = g.people[userId].quietSince;
-  if (!since) return true;
-  const at = diffDays(g.startDate, since);
-  return !Object.entries(g.people).some(([u, p]) => u !== userId && p.days.some((d, i) => i > at && (d === "good" || d === "bad")));
+  const me = g.people[userId];
+  return !me.quietSince || !me.idle?.outlasted;
 }
 
 export function remindersFor(x: GoodDaysInput, g: GoodDays): Reminders {

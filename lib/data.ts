@@ -6,7 +6,7 @@ import { addDays, hourIn, todayIn, type Day } from "./dates";
 import { goodDaysState, type GoodDays } from "./good-days";
 import type { Cadence, Kind } from "./streak";
 import type { Direction, Measure } from "./measure";
-import { NOTHING_BEFORE, buildBefore, onlyFor, type Before, type EarlierData, type NextStretch } from "./rounds";
+import { NOTHING_BEFORE, buildBefore, onlyFor, type Before, type EarlierData, type EarlierStretch, type NextStretch } from "./rounds";
 import { createAdminClient } from "./supabase/admin";
 import type { DayChange } from "./activity";
 import type { PactEdit } from "./edit";
@@ -162,7 +162,8 @@ export async function fetchAll<T>(build: () => any): Promise<{ data: T[]; error:
 
 /**
  * What came before these pacts and after them, in one query: `user`'s own pacts, or some `pacts`, or both. Uses the service
- * role, because a partner's number and the total between everyone include stretches the viewer wasn't in. Never send
+ * role, because a partner's number and the total between everyone include stretches the viewer wasn't in. For `user`
+ * alone, the stretches they're in are left out: whoever asks for all their pacts has those already. Never send
  * what this returns to a browser: buildBefore() and onlyFor() turn it into what someone may see.
  */
 export async function loadEarlier(o: { user?: string; pacts?: string[] }): Promise<EarlierData> {
@@ -198,8 +199,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
   ]);
   for (const r of [pacts, members, checkins, nudges, misses, hearts, changes]) if (r.error) throw new Error(r.error.message);
 
-  return ((pacts.data ?? []) as Pact[]).map((pact): PactBundle => {
-    const today = todayIn(pact.timezone);
+  const loaded = ((pacts.data ?? []) as Pact[]).map((pact) => {
     const ms: Member[] = ((members.data ?? []) as Row[])
       .filter((m) => m.pact_id === pact.id)
       .map((m) => ({
@@ -214,13 +214,24 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
       }))
       .sort((a, b) => a.joined_at.localeCompare(b.joined_at));
     const cs = ((checkins.data ?? []) as Checkin[]).filter((c) => c.pact_id === pact.id).map((c) => ({ ...c, value: c.value === null ? null : Number(c.value) }));
-    const nd = ((nudges.data ?? []) as Row[])
-      .filter((n) => n.pact_id === pact.id && n.day === today)
-      .map((n) => ({ from_user: n.from_user as string, to_user: n.to_user as string }));
     const calls = ((misses.data ?? []) as Row[])
       .filter((x) => x.pact_id === pact.id)
       .map((x) => ({ user_id: x.user_id as string, day: x.day as Day, created_at: x.created_at as string }));
-    const before = earlier && me ? buildBefore(pact, earlier.before, me, today) : NOTHING_BEFORE;
+    const inIt = ms.map((m) => ({ ...m, joined_day: todayIn(pact.timezone, new Date(m.joined_at)) }));
+    return { pact, ms, cs, calls, inIt };
+  });
+  // on home, earlier stretches the viewer is in are among the pacts just loaded, and earlier_stretches() leaves them out
+  const stretches = earlier && [
+    ...loaded.map(({ pact, cs, calls, inIt }): EarlierStretch => ({ ...pact, members: inIt, checkins: cs, misses: calls, mine: true })),
+    ...earlier.before,
+  ];
+
+  return loaded.map(({ pact, ms, cs, calls, inIt }): PactBundle => {
+    const today = todayIn(pact.timezone);
+    const nd = ((nudges.data ?? []) as Row[])
+      .filter((n) => n.pact_id === pact.id && n.day === today)
+      .map((n) => ({ from_user: n.from_user as string, to_user: n.to_user as string }));
+    const before = stretches && me ? buildBefore(pact, stretches, me, today) : NOTHING_BEFORE;
     const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return {
       pact: { ...pact, target: pact.target === null ? null : Number(pact.target), limit_step: pact.limit_step === null ? null : Number(pact.limit_step) },
@@ -244,7 +255,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .filter((h) => h.pact_id === pact.id)
         .map((h) => ({ checkin_id: h.checkin_id as string, from_user: h.from_user as string, kind: h.kind === "fire" ? "fire" : "heart", created_at: h.created_at as string })),
       canAnswerToday: canAnswerToday(pact),
-      goodDays: goodDaysState({ pact, members: ms.map((m) => ({ ...m, joined_day: todayIn(pact.timezone, new Date(m.joined_at)) })), checkins: cs, misses: calls, today, before }),
+      goodDays: goodDaysState({ pact, members: inIt, checkins: cs, misses: calls, today, before }),
       before: onlyFor(before, ms.map((m) => m.user_id)),
       next: earlier?.next.find((n) => n.previous_id === pact.id) ?? null,
       today,

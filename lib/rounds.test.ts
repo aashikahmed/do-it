@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
+import { goodDaysState } from "./good-days";
 import { buildBefore, chainBefore, onlyFor, type EarlierStretch } from "./rounds";
 
 const ME = "me";
@@ -19,7 +20,7 @@ function stretch(id: string, previous_id: string | null, start: number, did: Rec
     ...over,
   };
 }
-const now = (previous_id: string | null, start: number) => ({ previous_id, start_date: d(start), measure: "none" as const, direction: "up" as const, unit: null });
+const now = (previous_id: string | null, start: number) => ({ previous_id, start_date: d(start), cadence: "daily" as const, measure: "none" as const, direction: "up" as const, unit: null });
 
 const one = stretch("one", null, 1, { [ME]: seq(1, 24), [SAM]: seq(1, 20), [LEO]: seq(1, 5) });
 const two = stretch("two", "one", 31, { [ME]: seq(31, 39), [SAM]: seq(31, 32) });
@@ -82,5 +83,47 @@ describe("what came before", () => {
     const ran = stretch("one", null, 1, { [ME]: [] }, { ...km, checkins: [{ user_id: ME, day: d(1), value: 5 }, { user_id: SAM, day: d(1), value: 9 }] });
     expect(buildBefore({ ...now("one", 50), ...km }, [ran], ME, d(50))).toMatchObject({ gap: 19, values: [{ day: d(1), value: 5 }] });
     expect(buildBefore({ ...now("one", 50), measure: "distance", unit: "mi" }, [ran], ME, d(50)).values).toEqual([]);
+  });
+
+  describe("who went quiet", () => {
+    const quiet = stretch("one", null, 1, { [ME]: seq(1, 30), [SAM]: seq(1, 10) });
+    const after = (today: number, start = 31, prev = quiet, me: string | null = ME, did: number[] = [], cadence: "daily" | "weekly" = "daily") => {
+      const pact = { ...prev, previous_id: "one", start_date: d(start), cadence, times_per_week: cadence === "weekly" ? 3 : 7 };
+      const before = buildBefore(pact, [prev], me, d(today));
+      return goodDaysState({ pact, members: [ME, SAM].map((user_id) => ({ user_id, joined_on: d(start) })), checkins: did.map((n) => ({ user_id: SAM, day: d(n) })), misses: [], today: d(today), before }).people[SAM];
+    };
+
+    it("still is in the days right after, until their next entry", () => {
+      for (const today of [31, 32, 40]) expect(after(today).quietSince).toBe(d(11));
+      expect(after(33, 31, quiet, ME, [32]).quietSince).toBeNull();
+      expect(after(36, 31, quiet, ME, [32]).quietSince).toBe(d(33));
+      // on another schedule too
+      expect(after(31, 31, quiet, ME, [], "weekly").quietSince).toBe(d(11));
+    });
+
+    it("empty days run on, but not onto another schedule", () => {
+      const nearly = stretch("one", null, 1, { [ME]: seq(1, 30), [SAM]: seq(1, 28) });
+      expect(after(31, 31, nearly).quietSince).toBeNull();
+      expect(after(32, 31, nearly).quietSince).toBe(d(29));
+      expect(after(36, 31, nearly, ME, [], "weekly").quietSince).toBeNull();
+    });
+
+    it("carries over more than one stretch", () => {
+      const empty = stretch("two", "one", 31, { [ME]: seq(31, 60), [SAM]: [] });
+      const b = buildBefore(now("two", 61), [quiet, empty], ME, d(61));
+      expect(b.idle[SAM]).toEqual({ days: 50, since: d(11), quiet: true, outlasted: true });
+    });
+
+    it("starts over after days off, like in a new pact", () => {
+      expect(after(36, 33)).toMatchObject({ started: false, quietSince: null, total: 10 });
+    });
+
+    it("someone who wasn't there isn't told since when", () => {
+      const theirs = { ...quiet, mine: false };
+      expect(after(31, 31, theirs, "new")).toMatchObject({ started: true, quietSince: null });
+      expect(after(34, 31, theirs, "new").quietSince).toBe(d(31));
+      // pushes do know
+      expect(after(31, 31, theirs, null).quietSince).toBe(d(11));
+    });
   });
 });

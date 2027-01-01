@@ -6,7 +6,7 @@
 // total between everyone include them. Only those totals leave here. Days, dates and links are for stretches they know.
 
 import { addDays, diffDays, type Day } from "./dates";
-import { goodDaysState, yesterdayOpen, type DayKind, type GoodDays } from "./good-days";
+import { NOT_IDLE, goodDaysState, yesterdayOpen, type DayKind, type GoodDays, type Idle } from "./good-days";
 import type { Direction, Measure } from "./measure";
 import { pactEndDate, type Cadence, type Kind } from "./streak";
 
@@ -68,6 +68,8 @@ export interface Before {
   good: Record<string, number>;
   /** everyone's together, people who left included */
   between: number;
+  /** who came straight on from the stretch before this one, with no days off in between, and the empty days it ended on */
+  idle: Record<string, Idle>;
   /** the ones the viewer was in, oldest first */
   stretches: Stretch[];
   /** everyone's days in the stretch right before this one; null when the viewer may not open it */
@@ -82,9 +84,19 @@ export interface Before {
   values: { day: Day; value: number }[];
 }
 
-export const NOTHING_BEFORE: Before = { lap: 1, good: {}, between: 0, stretches: [], last: null, gap: 0, lastDay: null, yesterday: null, values: [] };
+export const NOTHING_BEFORE: Before = { lap: 1, good: {}, between: 0, idle: {}, stretches: [], last: null, gap: 0, lastDay: null, yesterday: null, values: [] };
 
-type Current = { previous_id: string | null; start_date: Day; measure: Measure; direction: Direction; unit: string | null };
+/**
+ * How a stretch left everyone still in it, for one that starts the day after. Someone who wasn't in it isn't told since
+ * when a person has been quiet. Empty days that weren't enough to be quiet mean something else on another schedule.
+ */
+function idleAfter(s: EarlierStretch, g: GoodDays, next: Pick<Current, "start_date"> & { cadence: Cadence }, me: string | null): Before["idle"] {
+  if (addDays(g.endDate, 1) !== next.start_date) return {};
+  const keep = (x: Idle) => (!me || s.mine) && (x.quiet || s.cadence === next.cadence);
+  return Object.fromEntries(Object.entries(g.people).flatMap(([u, p]) => (p.idle ? [[u, keep(p.idle) ? p.idle : NOT_IDLE]] : [])));
+}
+
+type Current = { previous_id: string | null; start_date: Day; cadence: Cadence; measure: Measure; direction: Direction; unit: string | null };
 
 /** The stretches before this one, oldest first. */
 export function chainBefore(pact: Pick<Current, "previous_id">, all: EarlierStretch[]): EarlierStretch[] {
@@ -99,10 +111,11 @@ export function buildBefore(pact: Current, all: EarlierStretch[], me: string | n
   const chain = chainBefore(pact, all);
   const last = chain.at(-1);
   if (!last) return NOTHING_BEFORE;
-  const out: Before = { ...NOTHING_BEFORE, lap: chain.length + 1, good: {}, stretches: [], values: [], lastDay: pactEndDate(last) };
+  const out: Before = { ...NOTHING_BEFORE, lap: chain.length + 1, good: {}, idle: {}, stretches: [], values: [], lastDay: pactEndDate(last) };
   let g: GoodDays | null = null;
-  for (const s of chain) {
-    g = goodDaysState({ pact: s, members: s.members, checkins: s.checkins, misses: s.misses, today });
+  for (const [i, s] of chain.entries()) {
+    g = goodDaysState({ pact: s, members: s.members, checkins: s.checkins, misses: s.misses, today, before: { good: out.good, between: 0, idle: out.idle } });
+    out.idle = idleAfter(s, g, chain[i + 1] ?? pact, me);
     for (const [u, p] of Object.entries(g.people)) out.good[u] = (out.good[u] ?? 0) + p.good;
     out.between += g.between;
     const mine = me ? g.people[me] : undefined;
@@ -123,5 +136,6 @@ export function buildBefore(pact: Current, all: EarlierStretch[], me: string | n
 
 /** What's safe to send with a pact: numbers for the people in it. Anyone else is only in the total. */
 export function onlyFor(before: Before, users: string[]): Before {
-  return { ...before, good: Object.fromEntries(users.filter((u) => before.good[u]).map((u) => [u, before.good[u]])) };
+  const only = <T>(x: Record<string, T>) => Object.fromEntries(users.filter((u) => x[u]).map((u) => [u, x[u]]));
+  return { ...before, good: only(before.good), idle: only(before.idle) };
 }

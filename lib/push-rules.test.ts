@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, type Day } from "./dates";
-import { goodDaysState, yesterdayOpen, type GoodDaysInput } from "./good-days";
+import { NOT_IDLE, goodDaysState, yesterdayOpen, type GoodDaysInput } from "./good-days";
 import { askText, breakNews, checkinMessages, eveningText, finishedText, grouped, headsUpText, keptGoingText, remindersFor, yesterdayText } from "./push-rules";
 import type { CheckinCore, MemberCore, MissCore, PactCore } from "./streak";
 
@@ -282,7 +282,7 @@ describe("after a check-in", () => {
 });
 
 describe("keep going", () => {
-  const before = { good: { [A]: 24, [B]: 20 }, between: 50 };
+  const before = { good: { [A]: 24, [B]: 20 }, between: 50, idle: { [A]: NOT_IDLE, [B]: NOT_IDLE } };
   const with_ = (day: number, checkins: CheckinCore[], members = people(A, B)) => {
     const x: GoodDaysInput = { pact: daily, members, checkins, misses: [], today: d(day), before };
     const g = goodDaysState(x);
@@ -299,6 +299,16 @@ describe("keep going", () => {
     expect([...with_(1, on(A, 1)).r.today.keys()]).toEqual([B]);
     // and someone new is left alone until they start
     expect([...with_(1, on(A, 1), people(A, B, C)).r.today.keys()]).toEqual([B]);
+  });
+
+  it("after days off, asks no more than a new pact would", () => {
+    const { idle: _, ...gap } = before;
+    for (const pact of [daily, weekly, quit])
+      for (let day = 1; day <= 10; day++)
+        for (const checkins of [[], on(A, 1), run(A, 1, 9), [...on(A, 1, 2), ...on(B, 3)]]) {
+          const x: GoodDaysInput = { pact, members: people(A, B), checkins: checkins.filter((c) => c.day <= d(day)), misses: [], today: d(day) };
+          expect(remindersFor({ ...x, before: gap }, goodDaysState({ ...x, before: gap }))).toEqual(remindersFor(x, goodDaysState(x)));
+        }
   });
 
   it("says when yesterday is still open in the stretch before", () => {

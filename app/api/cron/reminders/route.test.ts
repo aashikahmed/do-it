@@ -166,6 +166,17 @@ describe("the reminder cron", () => {
       expect(sent[2].body).toBe("One more makes 14. Check in before midnight. Saturday is still open too.");
     });
 
+    it("someone who went quiet stays left alone, also when the others stop, until they log something", async () => {
+      both();
+      db.checkins = [...log("ana", ...first, 14), ...log("ben", ...first.slice(0, 5)), { pact_id: "q", user_id: "ana", day: d(15) }];
+      await hours(15, 21);
+      expect(got().filter((x) => x.includes("ben"))).toEqual([]);
+      expect(got().filter((x) => x.includes("ana")).length).toBeGreaterThan(0);
+      db.checkins.push({ pact_id: "q", user_id: "ben", day: d(22) });
+      await hours(23, 23);
+      expect(got().filter((x) => x.includes("ben"))).toEqual(["23T20 ben: 📖 Still time for Read"]);
+    });
+
     it("yesterday alone is asked about in the morning, once", async () => {
       both();
       db.checkins = [...log("ana", ...first, 14), ...log("ben", ...first), ...log("ana", 15), ...log("ben", 15)].map((c, i) => (i > 26 ? { ...c, pact_id: "q" } : c));

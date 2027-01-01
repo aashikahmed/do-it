@@ -33,6 +33,17 @@ export interface PersonWeek {
   pace: Pace;
 }
 
+/** Days with nothing logged, up to today or the last day. They run on into a stretch that starts the day after. */
+export interface Idle {
+  days: number;
+  since: Day | null;
+  /** enough of them to be quiet, which only their own next entry ends */
+  quiet: boolean;
+  /** someone else logged something after they stopped */
+  outlasted: boolean;
+}
+export const NOT_IDLE: Idle = { days: 0, since: null, quiet: false, outlasted: false };
+
 export interface PersonDays {
   /** good days in this stretch */
   good: number;
@@ -46,6 +57,8 @@ export interface PersonDays {
   started: boolean;
   /** the first of 3 or more days in a row (7 on weekly pacts) that ended with nothing logged, right up to today; or null */
   quietSince: Day | null;
+  /** the empty days up to now, for a stretch that follows straight on; null for someone who left */
+  idle: Idle | null;
   /** build pacts: they've said they didn't do it yesterday. Still an empty day, but nobody asks again. */
   passed: boolean;
   /** break pacts: they had already joined yesterday but only count from later (`joined_on`), and haven't answered for it */
@@ -88,7 +101,12 @@ export interface GoodDaysInput {
   /** in the pact's timezone */
   today: Day;
   /** good days from earlier stretches, by person and together (lib/rounds.ts) */
-  before?: { good: Record<string, number>; between: number };
+  before?: {
+    good: Record<string, number>;
+    between: number;
+    /** who came straight on from the stretch before, with no days in between, and how it stood with them */
+    idle?: Record<string, Idle>;
+  };
 }
 
 /** Everyone's entries by day: the one place that decides what makes a day good. A miss on a build pact doesn't make a day bad. */
@@ -151,8 +169,11 @@ export function goodDaysState({ pact, members, checkins, misses, today, before }
       return i === at ? "today" : "empty";
     });
     // on a break pact "I gave in" is an answer too: they're taking part
-    // good days from before mean they started long ago: the first day of a stretch asks them like any other day
-    const started = checkedIn.length > 0 || days.includes("bad") || !!before?.good[m.user_id];
+    // Good days from the stretch right before this one mean they're in the middle of it: the first day asks them like any
+    // other. After days off in between, they start again with their first entry, as in a new pact.
+    const straightOn = before?.good[m.user_id] ? before.idle?.[m.user_id] : undefined;
+    const started = checkedIn.length > 0 || days.includes("bad") || !!straightOn;
+    const idle = started ? idleRun(all, days, at, QUIET_DAYS[pact.cadence], quietAfter, straightOn) : NOT_IDLE;
     const good = days.filter((d) => d === "good").length;
     people[m.user_id] = {
       good,
@@ -160,11 +181,18 @@ export function goodDaysState({ pact, members, checkins, misses, today, before }
       days,
       here,
       started,
-      quietSince: phase === "active" && here && started ? quietFrom(all, days, at, QUIET_DAYS[pact.cadence], quietAfter) : null,
+      quietSince: phase === "active" && here && idle.quiet ? idle.since : null,
+      idle: here ? idle : null,
       passed: kind === "build" && misses.some((x) => x.user_id === m.user_id && x.day === addDays(today, -1)),
       firstDays: kind === "break" && days[at - 1] === "out" && !off[at - 1] && !!m.joined_day && m.joined_day <= all[at - 1] && all[at - 1] < m.joined_on,
       week: week && here ? personWeek(days, at, { from: diffDays(startDate, week.start), to: diffDays(startDate, week.end) }, pact.times_per_week, kind, m.joined_on > week.start) : null,
     };
+  }
+
+  for (const [u, { idle }] of Object.entries(people)) {
+    if (!idle?.since || idle.outlasted) continue;
+    const from = diffDays(startDate, idle.since);
+    if (Object.entries(people).some(([v, p]) => v !== u && p.days.some((d, i) => i > from && (d === "good" || d === "bad")))) people[u].idle = { ...idle, outlasted: true };
   }
 
   return {
@@ -184,18 +212,24 @@ export function goodDaysState({ pact, members, checkins, misses, today, before }
   };
 }
 
-/** walks back from yesterday over empty days, no further than `first`; days off neither count nor end the run */
-function quietFrom(all: Day[], days: DayKind[], at: number, limit: number, first: Day): Day | null {
-  if (days[at] === "good" || days[at] === "bad") return null;
+/**
+ * Walks back from yesterday (or the last day) over empty days, no further than `first`; days off neither count nor end
+ * the run. If it gets all the way to the first day, `earlier` carries on from there. `outlasted` needs everyone, so
+ * that's filled in after.
+ */
+function idleRun(all: Day[], days: DayKind[], at: number, limit: number, first: Day, earlier: Idle = NOT_IDLE): Idle {
+  if (days[at] === "good" || days[at] === "bad") return NOT_IDLE;
   let run = 0;
   let since: Day | null = null;
-  for (let i = at - 1; i >= 0 && all[i] >= first; i--) {
+  let i = Math.min(at, all.length) - 1;
+  for (; i >= 0 && all[i] >= first; i--) {
     if (days[i] === "off") continue;
     if (days[i] !== "empty") break;
     run++;
     since = all[i];
   }
-  return run >= limit ? since : null;
+  if (i < 0) return { days: run + earlier.days, since: earlier.since ?? since, quiet: earlier.quiet || run + earlier.days >= limit, outlasted: earlier.outlasted };
+  return { days: run, since, quiet: run >= limit, outlasted: false };
 }
 
 function personWeek(days: DayKind[], at: number, { from, to }: { from: number; to: number }, perWeek: number, kind: Kind, joining: boolean): PersonWeek {
