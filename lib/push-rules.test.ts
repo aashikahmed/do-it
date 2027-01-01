@@ -302,7 +302,7 @@ describe("keep going", () => {
   });
 
   it("after days off, asks no more than a new pact would", () => {
-    const { idle: _, ...gap } = before;
+    const gap = { good: before.good, between: before.between };
     for (const pact of [daily, weekly, quit])
       for (let day = 1; day <= 10; day++)
         for (const checkins of [[], on(A, 1), run(A, 1, 9), [...on(A, 1, 2), ...on(B, 3)]]) {
