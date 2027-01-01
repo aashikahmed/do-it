@@ -272,14 +272,36 @@ export function notStartedText(b: Pick<PactBundle, "pact" | "yesterday">, m: Pic
   return came ? "Not yet" : "Just joined";
 }
 
-/** Break pacts: does this person still need to answer for yesterday? */
-export function owesYesterdayAnswer(b: Pick<PactBundle, "goodDays">, userId: string) {
-  return b.goodDays.kind === "break" && yesterdayOpen(b.goodDays, userId);
+type Yesterday = Pick<PactBundle, "goodDays"> & Partial<Pick<PactBundle, "before">>;
+
+/** On the first day after a stretch, yesterday is that one's last day. Only known for the viewer. */
+const yesterdayAsks = (b: Yesterday, me: string) => yesterdayOpen(b.goodDays, me) || !!b.before?.yesterday;
+
+/** Break pacts: does the viewer still need to answer for yesterday? */
+export function owesYesterdayAnswer(b: Yesterday, me: string) {
+  return b.goodDays.kind === "break" && yesterdayAsks(b, me);
 }
 
 /** Build pacts: is yesterday worth offering, in case they did it and forgot to log it? */
-export function yesterdayAsk(b: Pick<PactBundle, "goodDays">, userId: string) {
-  return b.goodDays.kind !== "break" && yesterdayOpen(b.goodDays, userId);
+export function yesterdayAsk(b: Yesterday, me: string) {
+  return b.goodDays.kind !== "break" && yesterdayAsks(b, me);
+}
+
+/**
+ * Home's cards: one for each pact, however many stretches it has. While more days wait to start, that's the one still
+ * on; from their first day it's the new one, which also says that the old last day can still be answered.
+ */
+export function homeCards(bundles: PactBundle[], me: string): { active: PactBundle[]; ended: PactBundle[] } {
+  const byId = new Map(bundles.map((b) => [b.pact.id, b]));
+  const nextPhase = (b: PactBundle) => (b.next?.mine ? byId.get(b.next.id)?.goodDays.phase : undefined);
+  // one that ended yesterday stays up top while its last day can still be logged, unless the days after it have begun
+  const on = (b: PactBundle) => b.goodDays.phase === "active" || (b.goodDays.phase === "ended" && (nextPhase(b) ?? "upcoming") === "upcoming" && yesterdayAsks(b, me));
+  const active = bundles.filter((b) => {
+    if (b.goodDays.phase !== "upcoming") return on(b);
+    const last = byId.get(b.pact.previous_id ?? "");
+    return !last || !on(last);
+  });
+  return { active, ended: bundles.filter((b) => b.goodDays.phase === "ended" && !on(b) && !b.next?.mine) };
 }
 
 /** A break pact's answer for a day: "yes" (stayed off it / within the limit), "no" (gave in), or none yet. */
@@ -299,7 +321,7 @@ export function didTheirPart(b: Pick<PactBundle, "goodDays" | "today">, id: stri
 }
 
 /** Is there something for them to do in this pact today? */
-export function needsMe(b: Pick<PactBundle, "goodDays" | "today">, me: string) {
+export function needsMe(b: Pick<PactBundle, "goodDays" | "today"> & Partial<Pick<PactBundle, "before">>, me: string) {
   // break pacts only ever need you for yesterday; today is answered when you like, never chased
   if (b.goodDays.kind === "break") return owesYesterdayAnswer(b, me);
   // once today is logged there's nothing left to do, even in a week with more to go

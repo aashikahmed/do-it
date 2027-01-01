@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BottomDock } from "@/components/bottom-dock";
 import { Suspense } from "react";
 import { getHome, optionalUser } from "@/lib/data";
-import { needsMe, yesterdayAsk } from "@/lib/view";
+import { homeCards, needsMe } from "@/lib/view";
 import { sawOldNumber } from "@/lib/what-changed";
 import { formatDay, todayIn } from "@/lib/dates";
 import { Avatar } from "@/components/avatar";
@@ -66,16 +66,7 @@ async function Home() {
   const { me, bundles } = await getHome();
   if (!me.name) redirect("/welcome");
 
-  // a pact that ended yesterday stays up top while its last day can still be logged
-  const last = (b: (typeof bundles)[number]) => bundles.find((x) => x.pact.id === b.pact.previous_id);
-  const active = bundles.filter((b) =>
-    b.goodDays.phase === "upcoming"
-      ? // more days added ahead of time: the card of the days still running is the one to look at
-        (last(b)?.goodDays.phase ?? "ended") === "ended"
-      : b.goodDays.phase !== "ended" || needsMe(b, me.id) || yesterdayAsk(b, me.id),
-  );
-  // one that carried on lives on as the days after it
-  const ended = bundles.filter((b) => b.goodDays.phase === "ended" && !active.includes(b) && !b.next?.mine);
+  const { active, ended } = homeCards(bundles, me.id);
   const rank = (b: (typeof bundles)[number]) => (needsMe(b, me.id) ? 0 : b.goodDays.phase === "upcoming" ? 2 : 1);
   active.sort((a, b) => rank(a) - rank(b) || a.pact.created_at.localeCompare(b.pact.created_at));
 

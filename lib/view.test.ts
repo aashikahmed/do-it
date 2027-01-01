@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PactBundle } from "./data";
 import { addDays } from "./dates";
-import { goodDaysState } from "./good-days";
-import { betweenText, breakTitle, didTheirPart, inviteText, needsMe, notStartedText, owesYesterdayAnswer, pactName, progressText, statusLine, yesterdayAsk } from "./view";
+import { dayKind, goodDaysState } from "./good-days";
+import { buildBefore, type EarlierStretch } from "./rounds";
+import { betweenText, breakTitle, didTheirPart, homeCards, inviteText, needsMe, notStartedText, owesYesterdayAnswer, pactName, progressText, statusLine, yesterdayAsk } from "./view";
 
 // week.ts has its own tests: here it only matters that its note is used, and what's said around it
 vi.mock("./week", async (original) => ({
@@ -272,4 +273,80 @@ describe("someone with no entry yet", () => {
     // the days were added three days ahead: the first one isn't late
     expect(text(2, made, d(12), d(13))).toBe("Not yet");
   });
+});
+
+describe("home, when more days were added early", () => {
+  const OLD = days(1, 30);
+  /** the old stretch is days 1 to 30, the added one 31 to 60; `did`: A's good days, whichever they fall in */
+  function home(today: number, did: number[], { rules = {}, nextMine = true, start = 31 }: { rules?: Record<string, unknown>; nextMine?: boolean; start?: number } = {}) {
+    const upTo = did.filter((n) => n <= 30);
+    const from = did.filter((n) => n >= start);
+    const old = on(today, { did: { a: upTo, b: OLD }, pact: rules });
+    old.next = { id: "q", previous_id: "p", start_date: d(start), duration_days: 30, mine: nextMine };
+    const pact = { ...old.pact, id: "q", previous_id: "p", start_date: d(start), round: 2 };
+    const members = old.members.map((m) => ({ ...m, joined_on: d(start) }));
+    const stretch = { ...old.pact, members: old.allMembers, checkins: old.checkins, misses: old.misses, mine: true } as unknown as EarlierStretch;
+    const before = buildBefore(pact, [stretch], A, d(today));
+    const checkins = from.map((n) => ({ user_id: A, day: d(n), value: null }));
+    const added = { ...old, pact, members, allMembers: members, checkins, misses: [], before, next: null, goodDays: goodDaysState({ pact, members, checkins, misses: [], today: d(today), before }) } as unknown as PactBundle;
+    const bundles = nextMine ? [old, added] : [old];
+    const cards = homeCards(bundles, A);
+    return { old, added, cards, ids: { active: cards.active.map((b) => b.pact.id), ended: cards.ended.map((b) => b.pact.id) }, todo: cards.active.filter((b) => needsMe(b, A)).length };
+  }
+
+  it("shows the days still on until they're over", () => {
+    expect(home(28, days(1, 27)).ids).toEqual({ active: ["p"], ended: [] });
+    expect(home(30, days(1, 29)).ids).toEqual({ active: ["p"], ended: [] });
+  });
+
+  it("on the first added day shows only those, and says yesterday is still open, once", () => {
+    const { ids, cards, todo, added } = home(31, days(1, 29));
+    expect(ids).toEqual({ active: ["q"], ended: [] });
+    expect(line(cards.active[0])).toBe("Nobody's in yet. Go first. You can still log yesterday.");
+    expect(todo).toBe(1);
+    // the answer goes to the stretch that day is in
+    expect(added.before.yesterday).toEqual({ id: "p", day: d(30) });
+    const logged = home(31, days(1, 30));
+    expect(line(logged.cards.active[0])).toBe("Nobody's in yet. Go first.");
+    expect(logged.todo).toBe(1);
+    // today logged, yesterday not: nothing that has to be done
+    expect(home(31, [...days(1, 29), 31]).todo).toBe(0);
+  });
+
+  it("break: the new card asks how yesterday went, and that's one thing to do", () => {
+    const { ids, cards, todo } = home(31, days(1, 29), { rules: quit });
+    expect(ids).toEqual({ active: ["q"], ended: [] });
+    expect(statusLine(cards.active[0], A)).toEqual({ text: "How did yesterday go?", tone: "act" });
+    expect(todo).toBe(1);
+    expect(home(31, days(1, 30), { rules: quit }).todo).toBe(0);
+  });
+
+  it("someone who's only in the old one keeps its card", () => {
+    const open = home(31, days(1, 29), { nextMine: false });
+    expect(open.ids).toEqual({ active: ["p"], ended: [] });
+    expect(line(open.cards.active[0])).toBe("That was the last day. You can still log it.");
+    expect(home(31, days(1, 30), { nextMine: false }).ids).toEqual({ active: [], ended: ["p"] });
+  });
+
+  it("one card too when the added days were moved to start later", () => {
+    expect(home(31, days(1, 29), { start: 33 }).ids).toEqual({ active: ["p"], ended: [] });
+    expect(home(31, days(1, 30), { start: 33 }).ids).toEqual({ active: ["q"], ended: [] });
+  });
+
+  for (const rules of [{}, quit])
+    it(`the second day is about the first added one (${"kind" in rules ? "break" : "build"})`, () => {
+      const { ids, old, added, cards, todo } = home(32, days(1, 29), { rules });
+      expect(ids).toEqual({ active: ["q"], ended: [] });
+      expect(added.before.yesterday).toBeNull();
+      expect(yesterdayAsk(old, A) || owesYesterdayAnswer(old, A)).toBe(false);
+      expect(dayKind(added.goodDays, A, d(31))).toBe("empty");
+      expect(yesterdayAsk(added, A) || owesYesterdayAnswer(added, A)).toBe(true);
+      expect(line(cards.active[0])).toContain("yesterday");
+      expect(todo).toBe(1);
+      // every day is in exactly one of the two, and counted once
+      const all = home(32, days(1, 32), { rules });
+      const where = days(1, 60).map((n) => [all.old, all.added].filter((b) => dayKind(b.goodDays, A, d(n)) !== "out").length);
+      expect(where).toEqual(days(1, 60).map(() => 1));
+      expect(all.added.goodDays.people[A].total).toBe(32);
+    });
 });

@@ -9,7 +9,7 @@ type Row = Record<string, unknown>;
 const KEYS: Record<string, string[]> = { reminder_log: ["pact_id", "user_id", "day"], checkin_notify_log: ["pact_id", "user_id", "day", "kind"] };
 let db: Record<string, Row[]> = {};
 let broken: string | null = null;
-let sent: { at: string; to: string; title: string; body: string }[] = [];
+let sent: { at: string; to: string; title: string; body: string; url?: string }[] = [];
 
 /** just enough of the Supabase client for this route */
 function table(name: string) {
@@ -47,8 +47,8 @@ vi.mock("@/lib/data", () => ({ fetchAll: async (build: () => { range: () => Prom
 }));
 vi.mock("@/lib/announce-send", () => ({ sendDueAnnouncements: async () => ({ sent: 0, failed: 0 }) }));
 vi.mock("@/lib/push", () => ({
-  sendPush: async (ids: string[], p: { title: string; body: string }) => {
-    for (const to of ids) sent.push({ at: new Date().toISOString(), to, title: p.title, body: p.body });
+  sendPush: async (ids: string[], p: { title: string; body: string; url?: string }) => {
+    for (const to of ids) sent.push({ at: new Date().toISOString(), to, title: p.title, body: p.body, url: p.url });
     return { sent: ids.length, failed: 0 };
   },
 }));
@@ -164,6 +164,22 @@ describe("the reminder cron", () => {
       expect(got()).toEqual(["15T09 ben: 📖 Saturday is still open", "15T20 ana: 📖 Still time for Read", "15T20 ben: 📖 Still time for Read"]);
       expect(sent[1].body).toBe("One more makes 15. Check in before midnight.");
       expect(sent[2].body).toBe("One more makes 14. Check in before midnight. Saturday is still open too.");
+    });
+
+    it("opens the stretch the day is in, and the second day is only about the first added one", async () => {
+      for (const kind of ["build", "break"]) {
+        sent = [];
+        both({ kind, subject: "soda" });
+        db.checkin_notify_log = [];
+        db.reminder_log = [];
+        db.checkins = [...log("ana", ...first), ...log("ben", ...first, 14), { pact_id: "q", user_id: "ben", day: d(15) }];
+        await runAt(d(15), 9);
+        expect(sent.filter((s) => s.to === "ana").map((s) => s.url)).toEqual(["/p/p"]);
+        sent = [];
+        await runAt(d(16), 9);
+        expect(sent.filter((s) => s.to === "ana").map((s) => s.url)).toEqual(["/p/q"]);
+        expect(sent.some((s) => s.url === "/p/p")).toBe(false);
+      }
     });
 
     it("someone who went quiet stays left alone, also when the others stop, until they log something", async () => {
