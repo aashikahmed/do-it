@@ -37,7 +37,7 @@ export interface NextLevel {
 
 type From = Pick<Pact, "kind" | "measure" | "unit" | "target" | "cadence" | "times_per_week" | "direction"> & { idea_id?: string | null; idea_level?: string | null };
 
-/** The level to offer after this round: the next one that asks more than the pact already does. */
+/** The level to offer when a pact keeps going: the next one that asks more than the pact already does. */
 export function nextLevel(p: From): NextLevel | null {
   const idea = p.idea_id ? ideaById(p.idea_id) : undefined;
   const at = LEVELS.indexOf(p.idea_level as Level);

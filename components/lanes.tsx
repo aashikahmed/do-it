@@ -2,7 +2,7 @@
 
 import { useId, useMemo } from "react";
 import { goodDaysText } from "@/lib/good-days";
-import type { Lane, LaneMark, LanesModel } from "@/lib/lanes";
+import { fitName, type Lane, type LaneMark, type LanesModel } from "@/lib/lanes";
 import { oval } from "@/lib/oval";
 import { easeOut, useRun } from "./use-run";
 
@@ -13,6 +13,8 @@ import { easeOut, useRun } from "./use-run";
  */
 
 const EMBER = "#FF5B3A";
+/** room for a name and its number, in the middle of the track */
+const LEGEND = 80;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const font = (w: number, px: number) => ({ fontWeight: w, fontSize: `${px}px`, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" as const });
 const first = (name: string) => name.trim().split(/\s+/)[0] || "?";
@@ -81,6 +83,8 @@ export function TrackLanes({ model }: { model: LanesModel }) {
           R,
           lane: T.path(0, T.length(R) + 18, R),
           segs: lane.segs.map((s) => ({ d: T.path(S(s.from, R), S(s.to, R), R), ...strokeFor(s.mark, lane) })),
+          // the lap before, thin along the inside of the lane
+          last: lane.last.map((x) => T.path(T.at(x.from, R - lw / 2 + 1.5, REF), T.at(x.to, R - lw / 2 + 1.5, REF), R - lw / 2 + 1.5)),
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- S only reads T, REF and total
@@ -95,10 +99,11 @@ export function TrackLanes({ model }: { model: LanesModel }) {
   const finishing = model.finished ? easeOut(run.post) : 0;
   const [fx, fy1] = T.pt(0, RIN);
   const [, fy2] = T.pt(0, ROUT);
-  const counts = model.lanes.map((l, k) => Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
+  const counts = model.lanes.map((l, k) => l.total - l.good + Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
   const legend = model.lanes.length > 4 ? model.lanes.slice(0, 3) : model.lanes;
+  const digits = Math.max(...legend.map((l) => String(l.total).length));
   const more = model.lanes.length - legend.length + model.hidden;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.total)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
 
   return (
     <svg viewBox="0 0 320 200" role="img" aria-label={label} onClick={run.tap} className="block w-full cursor-pointer select-none">
@@ -125,6 +130,9 @@ export function TrackLanes({ model }: { model: LanesModel }) {
         const doneToday = lane.pos > model.today;
         return (
           <g key={lane.userId}>
+            {g.last.map((d, q) => (
+              <path key={q} d={d} fill="none" stroke={lane.color} strokeOpacity={0.8} strokeWidth={1.5} />
+            ))}
             <mask id={`${uid}-m${k}`} maskUnits="userSpaceOnUse" x={0} y={0} width={320} height={200}>
               <path d={g.lane} fill="none" stroke="#fff" strokeWidth={lw + 1} strokeDasharray={`${r1(Math.max(0.01, revealed))} 99999`} />
             </mask>
@@ -201,18 +209,18 @@ export function TrackLanes({ model }: { model: LanesModel }) {
             const y = 100 - ((legend.length + (more ? 1 : 0) - 1) * 17) / 2 + k * 17;
             return (
               <g key={l.userId}>
-                <circle cx={121} cy={r1(y - 4)} r={4.5} fill={l.color} />
-                <text x={130} y={r1(y)} fill="currentColor" style={font(700, 11.5)}>
-                  {first(l.name).slice(0, 9)}
+                <circle cx={116} cy={r1(y - 4)} r={4.5} fill={l.color} />
+                <text x={125} y={r1(y)} fill="currentColor" style={font(700, 11.5)}>
+                  {fitName(first(l.name), (LEGEND - digits * 0.66 * 11.5 - 2) / 11.5)}
                 </text>
-                <text x={200} y={r1(y)} textAnchor="end" fill="currentColor" fillOpacity={0.85} style={font(800, 11.5)}>
+                <text x={125 + LEGEND} y={r1(y)} textAnchor="end" fill="currentColor" fillOpacity={0.85} style={font(800, 11.5)}>
                   {counts[model.lanes.indexOf(l)]}
                 </text>
               </g>
             );
           })}
           {more > 0 && (
-            <text x={130} y={r1(100 - ((legend.length + 1 - 1) * 17) / 2 + legend.length * 17)} fill="currentColor" fillOpacity={0.75} style={font(600, 10.5)}>
+            <text x={125} y={r1(100 - ((legend.length + 1 - 1) * 17) / 2 + legend.length * 17)} fill="currentColor" fillOpacity={0.75} style={font(600, 10.5)}>
               and {more} more
             </text>
           )}
@@ -235,7 +243,7 @@ export function StraightLanes({ model, pactId }: { model: LanesModel; pactId: st
     { delay: 150, ms: (d) => 500 + 900 * Math.min(1, d / Math.max(1, model.total)), once: `doit-lanes-${pactId}` },
   );
   const { total } = model;
-  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.good)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
+  const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.total)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to go.`}`;
   return (
     <svg viewBox={`0 0 300 ${H}`} role="img" aria-label={label} className="block w-full">
       {model.weekEnds.map((d) => {

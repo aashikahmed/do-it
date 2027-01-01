@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BottomDock } from "@/components/bottom-dock";
 import { Suspense } from "react";
 import { getHome, optionalUser } from "@/lib/data";
-import { needsMe, yesterdayAsk } from "@/lib/view";
+import { homeCards, needsMe } from "@/lib/view";
 import { sawOldNumber } from "@/lib/what-changed";
 import { formatDay, todayIn } from "@/lib/dates";
 import { Avatar } from "@/components/avatar";
@@ -66,10 +66,7 @@ async function Home() {
   const { me, bundles } = await getHome();
   if (!me.name) redirect("/welcome");
 
-  // a pact that ended yesterday stays up top while its last day can still be logged
-  const active = bundles.filter((b) => b.goodDays.phase !== "ended" || needsMe(b, me.id) || yesterdayAsk(b, me.id));
-  // a finished round that someone already continued lives on as the next round
-  const ended = bundles.filter((b) => !active.includes(b) && !bundles.some((x) => x.pact.previous_id === b.pact.id));
+  const { active, ended } = homeCards(bundles, me.id);
   const rank = (b: (typeof bundles)[number]) => (needsMe(b, me.id) ? 0 : b.goodDays.phase === "upcoming" ? 2 : 1);
   active.sort((a, b) => rank(a) - rank(b) || a.pact.created_at.localeCompare(b.pact.created_at));
 

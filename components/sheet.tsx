@@ -2,21 +2,18 @@
 
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { useEffect, useId, type ReactNode } from "react";
+import { usePageLock } from "@/lib/page-lock";
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const controls = useDragControls();
   const titleId = useId();
+  usePageLock(open);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
   return (

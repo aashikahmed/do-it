@@ -366,14 +366,14 @@ export async function getActivity() {
         key: `p${x.pact.id}`,
         kind: round ? "round" : "pact",
         at: x.pact.created_at,
-        text: round ? `${who(x.pact.created_by)} went again · round ${x.pact.round}` : `${who(x.pact.created_by)} started a pact`,
+        text: round ? `${who(x.pact.created_by)} kept it going · lap ${x.pact.round}` : `${who(x.pact.created_by)} started a pact`,
         pactId: x.pact.id,
         pact: label(x.pact.id),
       });
     }
     const createdMs = new Date(x.pact.created_at).getTime();
     for (const m of x.allMembers) {
-      // members added with the pact itself (the creator, or everyone carried into a new round) didn't "join"
+      // members added with the pact itself (the creator, or everyone brought along when it kept going) didn't "join"
       if (m.joined_at >= since && new Date(m.joined_at).getTime() - createdMs > 60_000) {
         ev.push({ key: `j${x.pact.id}${m.user_id}`, kind: "join", at: m.joined_at, text: `${who(m.user_id)} joined`, pactId: x.pact.id, pact: label(x.pact.id) });
       }

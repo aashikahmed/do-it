@@ -4,6 +4,7 @@ import { getPact } from "@/lib/data";
 import { Fresh } from "@/components/fresh";
 import { TimeZoneSync } from "@/components/time-zone";
 import { nextLevel, numberLevels } from "@/lib/explore/levels";
+import { offerFor } from "@/lib/keep-going";
 import { PactScreen } from "./pact-screen";
 
 export default function Page({ params }: PageProps<"/p/[id]">) {
@@ -16,16 +17,16 @@ export default function Page({ params }: PageProps<"/p/[id]">) {
 
 async function Pact({ params }: { params: PageProps<"/p/[id]">["params"] }) {
   const { id } = await params;
-  const { me, bundle, series, at } = await getPact(id);
+  const { me, bundle, at } = await getPact(id);
   if (!me.name) redirect(`/welcome?next=/p/${id}`);
   if (!bundle) notFound();
-  // one level up, for the finish screen
-  const up = bundle.goodDays.phase === "ended" ? nextLevel(bundle.pact) : null;
+  // one level up, for when it can keep going
+  const up = offerFor(bundle, me.id) ? nextLevel(bundle.pact) : null;
   return (
     <>
       <Fresh stamp={at} />
       <TimeZoneSync saved={me.timezone} />
-      <PactScreen b={bundle} me={me} series={series} levels={numberLevels(bundle.pact)} up={up && { name: up.name, text: up.text, weekly: up.weekly }} />
+      <PactScreen b={bundle} me={me} levels={numberLevels(bundle.pact)} up={up && { name: up.name, text: up.text, weekly: up.weekly }} />
     </>
   );
 }

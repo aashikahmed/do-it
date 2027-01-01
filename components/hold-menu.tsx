@@ -3,6 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePageLock } from "@/lib/page-lock";
 
 /** how long to hold a row before its menu opens: shorter than the check-in button, it only opens a menu */
 export const HOLD_MS = 450;
@@ -106,19 +107,17 @@ export function LiftMenu({
   const openedAt = useRef(0);
   const menu = useRef<HTMLDivElement>(null);
   const [menuHeight, setMenuHeight] = useState(140);
+  usePageLock(!!anchor);
 
   useEffect(() => {
     if (!anchor) return;
     openedAt.current = performance.now();
     const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const t = setTimeout(() => menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true }), 60);
     return () => {
       clearTimeout(t);
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
     };
   }, [anchor, onClose]);
 

@@ -1,5 +1,5 @@
 import { diffDays, type Day } from "./dates";
-import type { GoodDays } from "./good-days";
+import type { DayKind, GoodDays } from "./good-days";
 import type { PactCore } from "./streak";
 
 export type PactColorName = "blue" | "sun" | "ember" | "mint" | "violet" | "rose";
@@ -59,8 +59,11 @@ export interface Lane {
   segs: LaneSeg[];
   /** where their runner stands, in days from the start: today's start, or its end once they've logged today */
   pos: number;
-  /** their good days */
+  /** their good days in this lap, and their whole number */
   good: number;
+  total: number;
+  /** their good days in the lap before, as shares of that lap (0 to 1); empty for someone new */
+  last: { from: number; to: number }[];
 }
 
 export interface LanesModel {
@@ -86,10 +89,23 @@ type Inputs = {
   me: string;
   today: Day;
   light?: boolean;
+  /** everyone's days in the lap before (Before.last) */
+  last?: Record<string, DayKind[]> | null;
 };
 
+/** the runs of good days, as shares of the whole */
+function runs(days: DayKind[]) {
+  const out: { from: number; to: number }[] = [];
+  days.forEach((d, i) => {
+    if (d !== "good") return;
+    if (i && days[i - 1] === "good") out[out.length - 1].to = (i + 1) / days.length;
+    else out.push({ from: i / days.length, to: (i + 1) / days.length });
+  });
+  return out;
+}
+
 /** Everyone's lane: a stretch per run of good days, and where their runner stands today. Runners move with the days passed. */
-export function buildLanes({ pact, goodDays, members, me, today, light = false }: Inputs): LanesModel {
+export function buildLanes({ pact, goodDays, members, me, today, light = false, last = null }: Inputs): LanesModel {
   const total = pact.duration_days;
   const order = [...members].sort((a, b) => a.joined_at.localeCompare(b.joined_at) || a.user_id.localeCompare(b.user_id));
   const colorOf = new Map(order.map((m, i) => [m.user_id, laneColor(pact.color, i, light)]));
@@ -120,10 +136,32 @@ export function buildLanes({ pact, goodDays, members, me, today, light = false }
       segs,
       pos: ended ? total : Math.min(total, todayAt + (loggedToday ? 1 : 0)),
       good: person?.good ?? 0,
+      total: person?.total ?? 0,
+      last: runs(last?.[m.user_id] ?? []),
     };
   });
 
   const weekEnds = pact.cadence === "weekly" ? Array.from({ length: Math.ceil(total / 7) - 1 }, (_, i) => (i + 1) * 7) : [];
   const weekEnd = goodDays.week ? diffDays(pact.start_date, goodDays.week.end) + 1 : null;
   return { total, today: todayAt, lanes, finished: ended, hidden: Math.max(0, members.length - shown.length), weekEnds, weekEnd };
+}
+
+/** About how wide a letter is in bold, as a share of the font size. On the wide side: names have to fit, not fill. */
+function letterWidth(c: string) {
+  if (/^[ijlIı.,'’|\-]/.test(c)) return 0.34;
+  if (/^[frtJ1 ]/.test(c)) return 0.46;
+  if (/^[mwMW@]/.test(c)) return 0.96;
+  if (/^[A-Z]/.test(c)) return 0.74;
+  // Latin letters with accents are as wide as without; other scripts and emoji can take a full square
+  return /^[\u0020-\u024f]/.test(c) ? 0.62 : 1.05;
+}
+
+/** A name cut to `width` (in font sizes) with "…", for drawings, where text can't shorten itself. */
+export function fitName(name: string, width: number) {
+  const letters = Array.from(new Intl.Segmenter().segment(name), (s) => s.segment);
+  const wide = (xs: string[]) => xs.reduce((n, c) => n + letterWidth(c), 0);
+  if (wide(letters) <= width) return name;
+  let n = letters.length;
+  while (n > 1 && wide(letters.slice(0, n)) + 0.8 > width) n--;
+  return `${letters.slice(0, n).join("")}…`;
 }

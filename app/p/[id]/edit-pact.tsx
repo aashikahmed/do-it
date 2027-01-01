@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { editPact, undoCheckIn } from "@/lib/client-actions";
 import {
   CadencePicker,
@@ -18,9 +19,11 @@ import {
 } from "@/components/pact-fields";
 import { toast } from "@/components/toast";
 import type { PactBundle } from "@/lib/data";
-import { addDays, formatDay } from "@/lib/dates";
-import { changedSince, draftOf, draftRules, editLock, lockText, rulesOf, ruleChanges, sameRules, startChoices, startLabel, trackText, type RuleDraft } from "@/lib/edit";
+import { addDays, formatDay, type Day } from "@/lib/dates";
+import { carriedRules } from "@/lib/keep-going";
+import { changedSince, draftOf, draftRules, editLock, lockText, rulesOf, ruleChanges, sameRules, startChoices, startLabel, trackText, type PactRules, type RuleDraft } from "@/lib/edit";
 import { unitFor } from "@/lib/measure";
+import { usePageLock } from "@/lib/page-lock";
 import { breakTitle, cadenceText, capitalize, firstName, inSentence, restDaysText, subjectOf } from "@/lib/view";
 import { weeksRun } from "@/lib/week";
 
@@ -42,8 +45,22 @@ export function EditPact({ b, me, open, onClose }: { b: PactBundle; me: string; 
   return <AnimatePresence>{open && <Editor b={b} me={me} onClose={onClose} />}</AnimatePresence>;
 }
 
-function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => void }) {
-  const { pact } = b;
+/** The rules of the days about to be added ("Change the rules first"). The name and look carry over, and the start is set. */
+export function NextRules({ b, me, open, onClose, ...next }: { b: PactBundle; me: string; open: boolean; onClose: () => void } & Next) {
+  // out of the sheet it was opened from, which would clip it
+  return typeof document === "undefined" ? null : createPortal(<AnimatePresence>{open && <Editor b={b} me={me} onClose={onClose} next={next} />}</AnimatePresence>, document.body);
+}
+
+interface Next {
+  start: Day;
+  days: number;
+  busy: boolean;
+  onSave: (rules: PactRules) => void;
+}
+
+function Editor({ b, me, onClose, next }: { b: PactBundle; me: string; onClose: () => void; next?: Next }) {
+  // the next days start from the same rules this one ends with
+  const pact = next ? { ...b.pact, ...carriedRules(b.pact, next.days, next.start) } : b.pact;
   const isBreak = pact.kind === "break";
   const router = useRouter();
   const [title, setTitle] = useState(pact.title);
@@ -53,16 +70,19 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
   const [d, setD] = useState<RuleDraft>(() => draftOf(pact));
   const [start, setStart] = useState(pact.start_date);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const busy = saving || !!next?.busy;
   const [confirmUndo, setConfirmUndo] = useState(false);
   const set = (patch: Partial<RuleDraft>) => setD((x) => ({ ...x, ...patch }));
 
   // someone can log something while this is open: the rules lock under you, the rest carries on
-  const lock = editLock(b, me);
+  const lock = next ? null : editLock(b, me);
   const at = lock ? null : panel;
 
+  const before = b.before.lastDay;
   const weekly = isBreak ? d.mode === "days" : d.cadence === "weekly";
-  const starts = startChoices(pact.start_date, b.today, weekly);
+  // days that carry on from others can't start before those are over
+  const starts = startChoices(pact.start_date, b.today, weekly).filter((d) => next || !before || d > before);
   // a Monday picked for a weekly pact isn't on offer once it's daily: back to where it starts now
   const startDay = starts.includes(start) ? start : pact.start_date;
   const saved = draftRules(draftOf(pact), pact.kind, pact.start_date);
@@ -78,15 +98,9 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
   const missing = lock ? null : isBreak ? (d.mode === "amount" && !d.limitUnit.trim() ? "howmuch" : null) : d.measure === "count" && !d.unit.trim() ? "track" : null;
   const end = addDays(rules.start_date, rules.duration_days - 1);
   const over = end < b.today;
-  const canSave = !busy && name.length > 0 && !missing && !(rulesDirty && over) && (lookDirty || rulesDirty);
+  const canSave = !busy && name.length > 0 && !missing && !(rulesDirty && over) && (!!next || lookDirty || rulesDirty);
 
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
+  usePageLock();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && (at ? setPanel(null) : onClose());
     window.addEventListener("keydown", onKey);
@@ -94,6 +108,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
   }, [at, onClose]);
 
   async function save() {
+    if (next) return next.onSave(rules);
     setBusy(true);
     const res = await editPact({
       pactId: pact.id,
@@ -141,7 +156,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
       ? { panel: "howmuch", k: "How much is OK", v: mode === "days" ? `${7 - rules.times_per_week} ${rules.times_per_week === 6 ? "day" : "days"} a week` : mode === "amount" ? limitText : "None at all" }
       : { panel: "often", k: "How often", v: rules.cadence === "daily" ? "Every day" : rules.times_per_week === 1 ? "Once a week" : `${rules.times_per_week} times a week` },
     { panel: "long", k: "How long", v: rules.cadence === "daily" ? `${rules.duration_days} days` : `${weeks} weeks` },
-    { panel: "start", k: rules.start_date < b.today ? "Started" : "Starts", v: capitalize(startLabel(rules.start_date, b.today)) },
+    ...(next ? [] : [{ panel: "start" as const, k: rules.start_date < b.today ? "Started" : "Starts", v: capitalize(startLabel(rules.start_date, b.today)) }]),
     ...(isBreak
       ? [
           ...(rules.cadence === "daily" ? [{ panel: "off" as const, k: "Days off", v: rules.rest_days ? restDaysText(rules.rest_days).replace("except ", "") : "None" }] : []),
@@ -158,7 +173,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
     <motion.div
       role="dialog"
       aria-modal="true"
-      aria-label="Edit pact"
+      aria-label={next ? "Change the rules" : "Edit pact"}
       data-color={color}
       className="fixed inset-0 z-50 mx-auto flex max-w-[440px] flex-col bg-mist text-ink"
       initial={{ y: "100%" }}
@@ -176,7 +191,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
             )}
           </svg>
         </button>
-        <h2 className="flex-1 pr-10 text-center text-[18px] font-extrabold">{at ? "" : "Edit pact"}</h2>
+        <h2 className="flex-1 pr-10 text-center text-[18px] font-extrabold">{at ? "" : next ? "Change the rules" : "Edit pact"}</h2>
       </div>
 
       <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
@@ -223,7 +238,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
               </div>
             </div>
 
-            <section className="space-y-3 rounded-[24px] bg-paper p-4">
+            {!next && <section className="space-y-3 rounded-[24px] bg-paper p-4">
               <label className="block">
                 <span className="mb-2 block text-[15px] font-bold text-ink-2">{isBreak ? "What you're giving up" : "Name"}</span>
                 <input
@@ -235,7 +250,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
               </label>
               <IconPicker kind={pact.kind} value={emoji} onPick={setEmoji} className="-mx-4 px-4" />
               <ColorPicker value={color} onPick={setColor} on="paper" />
-            </section>
+            </section>}
 
             {lock ? (
               <section className="rounded-[24px] bg-ink/[0.06] px-4 py-1.5">
@@ -266,7 +281,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
               <div className="px-1 text-[15px] leading-snug text-ink-2">
                 <p>
                   {lockText(lock, pact.kind, me)}
-                  {lock.undo ? "" : " New rules can start with the next round."}
+                  {lock.undo ? "" : " New rules can start when you keep going."}
                 </p>
                 {lock.undo && (
                   <button disabled={busy} onClick={() => (confirmUndo ? undo(lock.undo!) : setConfirmUndo(true))} className={`h-11 font-bold ${confirmUndo ? "text-ember" : "text-blue"}`}>
@@ -274,6 +289,12 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
                   </button>
                 )}
               </div>
+            ) : next ? (
+              <p className="px-1 text-[15px] leading-snug text-ink-2">
+                Starts {startLabel(rules.start_date, b.today)}, ends {formatDay(end, { day: "numeric", month: "short" })}.{rules.cadence === "weekly" ? ` Weeks run ${weeksRun(rules.start_date)}.` : ""} The good days you have keep
+                counting.
+                {others.length > 0 && <b className="text-ink"> {capitalize(told)} will be told.</b>}
+              </p>
             ) : (
               <p className="px-1 text-[15px] leading-snug text-ink-2">
                 {rulesDirty && over
@@ -294,7 +315,7 @@ function Editor({ b, me, onClose }: { b: PactBundle; me: string; onClose: () => 
           </button>
         ) : (
           <button disabled={!canSave} onClick={save} className="mb-2 h-16 w-full rounded-[22px] bg-blue text-[18px] font-extrabold text-white transition-opacity disabled:opacity-40">
-            {busy ? "Saving…" : "Save changes"}
+            {next ? (busy ? "Adding…" : "Keep going") : busy ? "Saving…" : "Save changes"}
           </button>
         )}
       </div>

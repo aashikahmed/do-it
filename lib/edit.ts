@@ -259,6 +259,11 @@ export function weeksMoved(was: PactRules, now: PactRules): string | null {
   return was.cadence !== "weekly" || was.start_date !== now.start_date ? `Weeks run ${weeksRun(now.start_date)}` : null;
 }
 
+/** What's different about the rules of a stretch that follows another, whatever its dates, in words. */
+export function newRules(was: PactRules, now: PactRules, kind: Pact["kind"], today: Day) {
+  return ruleChanges({ ...was, start_date: now.start_date, duration_days: now.duration_days }, now, kind, today).map(changeText);
+}
+
 /** The body of the push to everyone else. Build pacts only: break pacts just show the card. */
 export function changesBody(was: PactRules, now: PactRules, today: Day) {
   const lines = ruleChanges(was, now, "build", today).map(changeText);

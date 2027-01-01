@@ -7,8 +7,10 @@
 import { addDays, diffDays, formatDay, type Day } from "./dates";
 import { canRemind, dayKind, goodDaysState, goodDaysText, yesterdayOpen, type GoodDays, type GoodDaysInput } from "./good-days";
 import { isRestDay } from "./streak";
-import { betweenText, listNames } from "./view";
-import { dayName, daysNeeded } from "./week";
+import { moreText } from "./keep-going";
+import type { PactRules } from "./edit";
+import { betweenText, listNames, stretchText } from "./view";
+import { dayName, daysNeeded, weeksRun } from "./week";
 
 type Named = { emoji: string; title: string };
 type Text = { title: string; body: string };
@@ -49,10 +51,8 @@ export interface Reminders {
  */
 function mayRemind(g: GoodDays, userId: string) {
   if (!canRemind(g, userId)) return false;
-  const since = g.people[userId].quietSince;
-  if (!since) return true;
-  const at = diffDays(g.startDate, since);
-  return !Object.entries(g.people).some(([u, p]) => u !== userId && p.days.some((d, i) => i > at && (d === "good" || d === "bad")));
+  const me = g.people[userId];
+  return !me.quietSince || !me.idle?.outlasted;
 }
 
 export function remindersFor(x: GoodDaysInput, g: GoodDays): Reminders {
@@ -90,17 +90,18 @@ export function remindersFor(x: GoodDaysInput, g: GoodDays): Reminders {
 
 // ───────────────────────── reminders ─────────────────────────
 
-/** The evening push on a build pact. `until`: the deadline on their clock. `done`: first names of who logged today. */
-export function eveningText(pact: Named, g: GoodDays, userId: string, r: Reminders, until: string, done: string[]): Text {
+/** The evening push on a build pact. `until`: the deadline on their clock. `done`: first names of who logged today.
+ * `lastDayOpen`: on the first day of a stretch, the one before's last day can still be logged. */
+export function eveningText(pact: Named, g: GoodDays, userId: string, r: Reminders, until: string, done: string[], lastDayOpen = false): Text {
   const why = r.today.get(userId);
   const w = g.people[userId].week;
-  const late = r.yesterday.has(userId) ? ` ${weekday(addDays(g.today, -1))} is still open too.` : "";
+  const late = r.yesterday.has(userId) || lastDayOpen ? ` ${weekday(addDays(g.today, -1))} is still open too.` : "";
   if (why === "silent") return { title: `${pact.emoji} Last day of the week`, body: `Nothing logged for ${pact.title} this week. Today still counts, until ${until}.${late}` };
   if (why === "tight" && g.week && w) {
     if (g.week.daysLeft === 1) return { title: `${pact.emoji} Last day of the week`, body: `${pact.title}: one more before ${until} makes ${w.target} this week.${late}` };
     return { title: `${pact.emoji} Still time for ${pact.title}`, body: `${weekNeeds(g, w.room)} Check in before ${until}.${late}` };
   }
-  const good = g.people[userId].good;
+  const good = g.people[userId].total;
   const others = done.length ? `${listNames(done)} already did it. ` : "";
   return { title: `${pact.emoji} Still time for ${pact.title}`, body: `${others}${good ? `One more makes ${good + 1}. ` : ""}Check in before ${until}.${late}` };
 }
@@ -129,11 +130,28 @@ export function yesterdayText(pact: Named, g: GoodDays, until: string): Text {
 export function finishedText(pact: Named, g: GoodDays, userId: string): Text {
   const n = g.cadence === "daily" ? g.people[userId].days.length : Math.ceil(g.people[userId].days.length / 7);
   const span = `${n} ${g.cadence === "daily" ? "days" : "weeks"}`;
-  const good = g.people[userId].good;
+  const { good, total } = g.people[userId];
   const between = betweenText(g);
   return {
     title: g.kind === "break" ? `${pact.emoji} ${span}, done` : `${pact.emoji} ${span} of ${pact.title}, done`,
-    body: good ? `${goodDaysText(good)} in ${g.possible.total}${between ? `, ${between}` : ""}. Go again?` : "It's over for now. Start again whenever you like.",
+    body: good ? `${stretchText(g, userId)}${total > good ? `, which makes ${total}${between ? `. ${between}` : ""}` : between ? `, ${between}` : ""}. Keep going?` : "It's over for now. Start again whenever you like.",
+  };
+}
+
+// ───────────────────────── keep going ─────────────────────────
+
+/**
+ * Someone added more days: to everyone else, once, when they do. `changed`: the rules that are different, in words.
+ * Break pacts never name the habit, and what changed could ("up to 2 cans a day"), so there it only says that they did.
+ */
+export function keptGoingText(pact: Named & { kind: "build" | "break" } & Pick<PactRules, "cadence" | "duration_days" | "start_date">, name: string, today: Day, changed: string[], weeksMoved: boolean): Text {
+  const isBreak = pact.kind === "break";
+  const starts = pact.start_date === today ? "starting today" : `from ${diffDays(today, pact.start_date) === 1 ? "tomorrow" : weekday(pact.start_date)}`;
+  const rules = !changed.length ? "" : isBreak ? " The rules changed, so have a look." : ` ${changed.map((c) => `${c}.`).join(" ")}`;
+  const weeks = weeksMoved ? ` Weeks run ${weeksRun(pact.start_date)}.` : "";
+  return {
+    title: isBreak ? `${pact.emoji} ${moreText(pact)}` : `${pact.emoji} ${pact.title} keeps going`,
+    body: `${name} added ${moreText(pact)}, ${starts}. You're in, and your good days carry on.${rules}${weeks}`,
   };
 }
 
@@ -141,7 +159,7 @@ export function finishedText(pact: Named, g: GoodDays, userId: string): Text {
 
 /** "How did yesterday go?" */
 export function askText(pact: Named, g: GoodDays, userId: string, until: string): Text {
-  const good = g.people[userId].good;
+  const good = g.people[userId].total;
   return { title: `${pact.emoji} How did yesterday go?`, body: `${good ? `A good day makes ${good + 1}. ` : ""}You have until ${until} to answer.` };
 }
 

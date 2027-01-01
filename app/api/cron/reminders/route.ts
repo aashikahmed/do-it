@@ -5,7 +5,8 @@ import { dayKind, goodDaysState } from "@/lib/good-days";
 import { sendPush } from "@/lib/push";
 import { askText, breakNews, eveningText, finishedText, grouped, headsUpText, remindersFor, yesterdayText, type Message } from "@/lib/push-rules";
 import { sendDueAnnouncements } from "@/lib/announce-send";
-import { fetchAll, type Pact } from "@/lib/data";
+import { fetchAll, loadEarlier, type Pact } from "@/lib/data";
+import { buildBefore } from "@/lib/rounds";
 import { firstName } from "@/lib/view";
 import { byDeadline, eveningDue, morningDue, pactDeadline, tzFor, zonedTime } from "@/lib/reminders";
 
@@ -28,7 +29,9 @@ import { byDeadline, eveningDue, morningDue, pactDeadline, tzFor, zonedTime } fr
  * and no push ever names the habit. One morning push per person: "How did yesterday go?" if you haven't answered,
  * otherwise the news about yesterday (everyone made it, or someone had a tough day).
  *
- * "You finished" goes out the morning after the last day, their time (a second day of slack covers missed runs).
+ * "You finished" goes out the morning after the last day, their time (a second day of slack covers missed runs). Not when
+ * someone added more days: then it isn't over. On the first of those days, the last day before them can still be logged,
+ * and the pushes about the two stay what they'd be inside one pact (see `lastDay`).
  *
  * Scheduled announcements (/admin/announce) whose time has come go out first, to everyone with alerts on.
  */
@@ -115,13 +118,13 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
   });
   const finished = all.filter((p) => {
     const since = diffDays(addDays(p.start_date, p.duration_days - 1), todayIn(p.timezone, now));
-    // skip if someone already tapped Go again: they got the new-round push instead
+    // skip if someone already kept it going: they heard about that instead
     return since >= 1 && since <= 2 && !all.some((x) => x.previous_id === p.id);
   });
   if (!due.length && !finished.length) return 0;
 
   const ids = [...new Set([...due, ...finished].map((p) => p.id))];
-  const [members, checkins, misses] = await Promise.all([
+  const [members, checkins, misses, earlier] = await Promise.all([
     // people who left too: their good days stay in the total
     fetchAll<M>(() =>
       admin.from("pact_members").select("pact_id,user_id,joined_on,left_on,profile:profiles(display_name,timezone)").in("pact_id", ids).order("pact_id").order("user_id"),
@@ -129,6 +132,8 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
     fetchAll<C>(() => admin.from("checkins").select("pact_id,user_id,day,value").in("pact_id", ids).order("id")),
     // all of them: they decide everyone's total on break pacts, and who's done with yesterday on build ones
     fetchAll<C>(() => admin.from("misses").select("pact_id,user_id,day").in("pact_id", ids).order("pact_id").order("user_id").order("day")),
+    // what came before each of them, for everyone's number
+    loadEarlier({ pacts: ids }),
   ]);
   // half the check-ins would read as people who haven't logged: send nothing, the next run catches up
   for (const res of [members, checkins, misses]) if (res.error) throw new Error(res.error.message);
@@ -137,7 +142,7 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
     const today = todayIn(pact.timezone, now);
     const mine = <T extends { pact_id: string }>(rows: T[]) => rows.filter((x) => x.pact_id === pact.id);
     const ms = mine(members.data);
-    const x = { pact, members: ms, checkins: mine(checkins.data), misses: mine(misses.data), today };
+    const x = { pact, members: ms, checkins: mine(checkins.data), misses: mine(misses.data), today, before: buildBefore(pact, earlier.before, null, today) };
     const g = goodDaysState(x);
     const profile = (u: string) => ms.find((m) => m.user_id === u)?.profile as Profile;
     return {
@@ -160,8 +165,17 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
     return (data ?? []).map((x) => x.user_id as string);
   };
 
+  /** on the first day of a stretch: the one before it, and who could still log its last day */
+  const lastDay = (pact: Pact) => {
+    const prev = pact.previous_id ? due.find((p) => p.id === pact.previous_id) : undefined;
+    return prev && pact.start_date === todayIn(pact.timezone, now) ? { prev, open: load(prev).r.yesterday } : null;
+  };
+  /** who gets the evening push about this pact on this run */
+  const eveningFor = (pact: Pact, { r, g, tzOf }: ReturnType<typeof load>) => [...r.today.keys()].filter((u) => eveningDue(now, pact.timezone, g.today, tzOf(u)));
+
   for (const pact of due) {
-    const { ms, x, g, r, tzOf, nameOf } = load(pact);
+    const loaded = load(pact);
+    const { ms, x, g, r, tzOf, nameOf } = loaded;
     const { today } = g;
     const yesterday = addDays(today, -1);
     // yesterday closed at the start of today; today, and logging yesterday late, close at the next pact midnight
@@ -183,9 +197,13 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
     }
 
     // evening: today and yesterday, in one push, at each person's own evening time
-    const evening = [...r.today.keys()].filter((u) => eveningDue(now, pact.timezone, today, tzOf(u)));
+    const evening = eveningFor(pact, loaded);
+    const before = lastDay(pact);
+    // the stretch after this one starts today: its evening push covers yesterday just the same
+    const next = due.find((p) => p.previous_id === pact.id && p.start_date === today);
+    const covered = [...evening, ...(next ? eveningFor(next, load(next)) : [])];
     // morning: only about yesterday. When the evening push is due on the same run, it covers yesterday instead.
-    const morning = [...r.yesterday].filter((u) => !evening.includes(u) && isMorning(u));
+    const morning = [...r.yesterday].filter((u) => !covered.includes(u) && isMorning(u));
     const open = await claim(pact, "makeup", morning.map((u) => ({ user_id: u, day: yesterday })));
     await send("makeup", byDeadline(open, tzOf, deadline, now).map(([until, to]) => ({ to, ...yesterdayText(pact, g, until) })));
 
@@ -206,8 +224,9 @@ async function remind(admin: ReturnType<typeof createAdminClient>, now: Date, pu
     const targets = (claimed ?? []).map((c) => c.user_id as string);
     // this push covers yesterday, so no "still open" push after it
     await claim(pact, "makeup", targets.filter((u) => r.yesterday.has(u)).map((u) => ({ user_id: u, day: yesterday })));
+    if (before) await claim(before.prev, "makeup", targets.filter((u) => before.open.has(u)).map((u) => ({ user_id: u, day: yesterday })));
     const done = ms.filter((m) => g.people[m.user_id].here && dayKind(g, m.user_id, today) === "good").map((m) => nameOf(m.user_id));
-    await send("evening", byDeadline(targets, tzOf, deadline, now).flatMap(([until, group]) => grouped(group, (u) => eveningText(pact, g, u, r, until, done))));
+    await send("evening", byDeadline(targets, tzOf, deadline, now).flatMap(([until, group]) => grouped(group, (u) => eveningText(pact, g, u, r, until, done, before?.open.has(u)))));
   }
 
   for (const pact of finished) {

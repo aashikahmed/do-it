@@ -238,7 +238,7 @@ function rowLabel(b: PactBundle, me: string, row: ActivityRow) {
   return `${row.user === me ? "You" : firstName(b.allMembers.find((m) => m.user_id === row.user)?.name ?? "Someone")} ${rowText(b, row)}`;
 }
 
-/** your own rows you can change: today's answer, and any day of the round that's over */
+/** your own rows you can change: today's answer, and any day of the pact that's over */
 function holdable(b: PactBundle, me: string, row: ActivityRow) {
   if (row.user !== me) return false;
   if (row.type === "checkin" && row.day === b.today) return true;

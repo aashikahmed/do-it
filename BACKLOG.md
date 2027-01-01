@@ -24,6 +24,8 @@ Decided (2026-12-29):
 - Day tiles are green or red only. A day a weekly break pact allows is red as well.
 - Someone taps to keep a pact going (it doesn't continue by itself), offered from three days before the end.
 
+Built in three steps (docs/good-days.md): good days, tiles and badges, keep going. The cleanup is left. Ideas from the keep going proposal that weren't built: "an easier version first", and an old invite link that leads to the days added since.
+
 If it goes ahead, it replaces "Earn back a freeze", answers "Slack and coming back", and changes "I'm away" and "Spotters".
 
 ### Quests: turn a big goal into pacts
@@ -45,8 +47,8 @@ Open questions:
 - Chat first and voice later, or voice from day one?
 - Is a goal personal while its pacts are shared with different friends, or can friends join a whole goal?
 - Do key results get their own measurements (a monthly "test yourself") or stay a label over the pacts?
-- What happens when a pact in a goal ends: go again, level up, or does the goal suggest the next one?
-- Rounds and "Go again" already chain pacts; does a goal reuse that or replace it?
+- What happens when a pact in a goal ends: keep going, level up, or does the goal suggest the next one?
+- "Keep going" already links pacts; does a goal reuse that or replace it?
 
 ### Spotters: a pact of your own, with someone watching
 Added 2026-11-29 · `shaping`

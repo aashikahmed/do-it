@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
 import { goodDaysState } from "./good-days";
-import { buildLanes, inkOn, laneColor, MAX_LANES } from "./lanes";
+import { buildLanes, fitName, inkOn, laneColor, MAX_LANES } from "./lanes";
 import type { CheckinCore, PactCore } from "./streak";
 
 const pact: PactCore & { color: string } = { cadence: "daily", times_per_week: 7, duration_days: 10, start_date: "2026-11-01", freezes_allowed: 2, color: "blue" };
@@ -117,5 +117,17 @@ describe("weekly lanes", () => {
     ]);
     expect(bea.good).toBe(5);
     expect(bea.pos).toBe(10);
+  });
+});
+
+describe("names in the middle of the track", () => {
+  it("are cut with … when they don't fit", () => {
+    expect(fitName("Maya", 4.5)).toBe("Maya");
+    expect(fitName("Bartholomew", 4.5)).toBe("Bartho…");
+    expect(fitName("Bartholomew", 9)).toBe("Bartholomew");
+    expect(fitName("MMMMMMMM", 4.5)).toBe("MMM…");
+  });
+  it("never through the middle of a letter", () => {
+    expect(fitName("👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧👩‍👩‍👧", 3)).toBe("👩‍👩‍👧👩‍👩‍👧…");
   });
 });

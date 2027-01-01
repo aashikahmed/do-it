@@ -14,7 +14,7 @@ const FILTERS: { id: string; label: string; kinds: EventKind[] | null }[] = [
   { id: "nudge", label: "Nudges", kinds: ["nudge"] },
   { id: "heart", label: "Hearts", kinds: ["heart"] },
   { id: "people", label: "Sign-ups and joins", kinds: ["signup", "join", "leave"] },
-  { id: "pacts", label: "New pacts and rounds", kinds: ["pact", "round"] },
+  { id: "pacts", label: "New and kept going", kinds: ["pact", "round"] },
 ];
 
 const DOT: Record<EventKind, string> = {

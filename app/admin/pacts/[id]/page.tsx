@@ -71,7 +71,7 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
               {formatDay(p.start_date)} to {formatDay(g.endDate)}
             </Fact>
             <Fact label="Timezone">{p.timezone}</Fact>
-            <Fact label="Round">{p.round}</Fact>
+            <Fact label="Lap">{p.round}</Fact>
             <Fact label="Invite code">
               <span className="tnum select-all font-mono text-[14px]">{p.invite_code}</span>
             </Fact>
@@ -130,11 +130,11 @@ async function Pact({ params }: { params: PageProps<"/admin/pacts/[id]">["params
 
       {rounds.length > 0 && (
         <Card>
-          <h2 className="mb-2 text-[18px] font-bold">Other rounds</h2>
+          <h2 className="mb-2 text-[18px] font-bold">Before and after</h2>
           {rounds.map((r) => (
             <Link key={r.id} href={`/admin/pacts/${r.id}`} className="flex min-h-11 items-center justify-between gap-3 border-b border-mist py-2 font-semibold hover:text-blue">
               <span>
-                Round {r.round} · {r.progress}
+                Lap {r.round} · {r.progress}
               </span>
               <StatusBadge status={r.status} />
             </Link>

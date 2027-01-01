@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { formatDay } from "@/lib/dates";
 import type { BadgesModel } from "@/lib/badges";
-import type { TileLook, TilesModel } from "@/lib/tiles";
+import type { Stretch } from "@/lib/rounds";
+import { tilesOf, type TileLook, type TilesModel } from "@/lib/tiles";
 import { BadgeLine, BadgeShelf } from "./badges";
 import { useRun } from "./use-run";
 
@@ -47,8 +49,45 @@ function DayTile({ look, pop, on }: { look: TileLook; pop: number; on: "ink" | "
   );
 }
 
-/** The pact screen's version: every day of the pact on an ink panel, with the badge shelf below. */
-export function TileCalendar({ model, badges, arriving }: { model: TilesModel; badges: BadgesModel; arriving: number | null }) {
+/** An earlier stretch, as small tiles: 14 to a row. */
+function SmallTiles({ s }: { s: Stretch }) {
+  return (
+    <div>
+      <p className="text-[13px] leading-snug font-bold text-white/70">
+        {formatDay(s.start, { day: "numeric", month: "short" })} to {formatDay(s.end, { day: "numeric", month: "short" })}: {s.good} good {s.good === 1 ? "day" : "days"}
+      </p>
+      <div className="mt-1.5 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-[3px]" aria-hidden>
+        {tilesOf(s.start, s.days).map((t) => (
+          <DayTile key={t.day} look={t.look} pop={1} on="ink" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The days before these: the last stretch, and the ones before it behind a tap. Then the date these began. */
+function Earlier({ before, since }: { before: Stretch[]; since: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? before : before.slice(-1);
+  return (
+    <div className="mb-3">
+      {before.length > 1 && !all && (
+        <button type="button" onClick={() => setAll(true)} className="-mt-1 mb-1 h-11 text-[14px] font-bold text-white/85 underline underline-offset-4 focus-visible:outline-sun!">
+          See earlier days
+        </button>
+      )}
+      <div className="space-y-3">
+        {shown.map((s) => (
+          <SmallTiles key={s.id} s={s} />
+        ))}
+      </div>
+      <p className="mt-3 flex items-center gap-2.5 text-[14px] leading-snug font-bold before:h-px before:flex-1 before:bg-white/25 after:h-px after:flex-1 after:bg-white/25">{since}</p>
+    </div>
+  );
+}
+
+/** The pact screen's version: every day of the pact on an ink panel, with the badge shelf below. `before`: your earlier stretches, `since` the line under them. */
+export function TileCalendar({ model, badges, arriving, before = [], since = "" }: { model: TilesModel; badges: BadgesModel; arriving: number | null; before?: Stretch[]; since?: string }) {
   const { tiles } = model;
   const run = useRun([model.filled], { delay: 350, ms: (d) => 650 + 1300 * Math.min(1, d / Math.max(1, tiles.length)) });
   const at = run.values[0] ?? 0;
@@ -56,6 +95,7 @@ export function TileCalendar({ model, badges, arriving }: { model: TilesModel; b
   const wide = tiles.length > 42;
   return (
     <div className="rounded-[24px] bg-ink p-3.5 text-white">
+      {before.length > 0 && <Earlier before={before} since={since} />}
       <ol aria-label="Your days" onClick={run.tap} className={`grid select-none ${wide ? "grid-cols-[repeat(7,minmax(0,1fr))_4px_repeat(7,minmax(0,1fr))] gap-[3px]" : "grid-cols-7 gap-1"}`}>
         {tiles.map((t, i) => (
           <li key={t.day} style={wide ? { gridColumn: (i % 14) + (i % 14 > 6 ? 2 : 1) } : undefined}>
