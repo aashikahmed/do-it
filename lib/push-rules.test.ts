@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, type Day } from "./dates";
 import { goodDaysState, yesterdayOpen, type GoodDaysInput } from "./good-days";
-import { askText, breakNews, checkinMessages, eveningText, finishedText, grouped, headsUpText, remindersFor, yesterdayText } from "./push-rules";
+import { askText, breakNews, checkinMessages, eveningText, finishedText, grouped, headsUpText, keptGoingText, remindersFor, yesterdayText } from "./push-rules";
 import type { CheckinCore, MemberCore, MissCore, PactCore } from "./streak";
 
 const A = "ana";
@@ -229,9 +229,9 @@ describe("words", () => {
   });
 
   it("finished: their own number, the total only in a group, and no habit on a break pact", () => {
-    expect(finishedText(gym, at(daily, 31, people(A), run(A, 1, 24)).g, A)).toEqual({ title: "🏋️ 30 days of Hit the gym, done", body: "24 good days in 30. Go again?" });
-    expect(finishedText(gym, at(weekly, 29, people(A, B), [...run(A, 1, 12), ...run(B, 1, 8)]).g, B)).toEqual({ title: "🏋️ 4 weeks of Hit the gym, done", body: "8 good days in 28, 20 between you. Go again?" });
-    expect(finishedText(gym, at({ ...quit, rest_days: 1 }, 31, people(A), run(A, 2, 5)).g, A)).toEqual({ title: "🏋️ 30 days, done", body: "4 good days in 25. Go again?" });
+    expect(finishedText(gym, at(daily, 31, people(A), run(A, 1, 24)).g, A)).toEqual({ title: "🏋️ 30 days of Hit the gym, done", body: "24 good days in 30. Keep going?" });
+    expect(finishedText(gym, at(weekly, 29, people(A, B), [...run(A, 1, 12), ...run(B, 1, 8)]).g, B)).toEqual({ title: "🏋️ 4 weeks of Hit the gym, done", body: "8 good days in 28, 20 between you. Keep going?" });
+    expect(finishedText(gym, at({ ...quit, rest_days: 1 }, 31, people(A), run(A, 2, 5)).g, A)).toEqual({ title: "🏋️ 30 days, done", body: "4 good days in 25. Keep going?" });
   });
 
   it("finished without a good day: no total and no grade", () => {
@@ -278,5 +278,41 @@ describe("after a check-in", () => {
     expect(says(d(3), daily, 4, people(A, B), [...run(A, 1, 3), ...run(B, 1, 3)])).toEqual([[[B], "🏋️ Ana logged Tuesday", "6 good days between you on Hit the gym."]]);
     expect(says(d(3), weekly, 4, people(A, B), [...on(A, 1, 3), ...on(B, 1)])).toEqual([]);
     expect(says(d(7), weekly, 8, people(A, B), [...on(A, 1, 3, 7), ...on(B, 1, 2, 3)])[0][1]).toBe("🏋️ Ana logged Saturday");
+  });
+});
+
+describe("keep going", () => {
+  const before = { good: { [A]: 24, [B]: 20 }, between: 50 };
+  const with_ = (day: number, checkins: CheckinCore[], members = people(A, B)) => {
+    const x: GoodDaysInput = { pact: daily, members, checkins, misses: [], today: d(day), before };
+    const g = goodDaysState(x);
+    return { x, g, r: remindersFor(x, g) };
+  };
+
+  it("counts on from before", () => {
+    expect(finishedText(gym, with_(31, run(A, 1, 27)).g, A).body).toBe("27 more good days in 30, which makes 51. 77 between you. Keep going?");
+    const { g, r } = with_(3, run(A, 1, 2));
+    expect(eveningText(gym, g, A, r, "midnight", []).body).toContain("makes 27");
+  });
+
+  it("the first day asks everyone who came along, also once someone has gone first", () => {
+    expect([...with_(1, on(A, 1)).r.today.keys()]).toEqual([B]);
+    // and someone new is left alone until they start
+    expect([...with_(1, on(A, 1), people(A, B, C)).r.today.keys()]).toEqual([B]);
+  });
+
+  it("says when yesterday is still open in the stretch before", () => {
+    const { g, r } = with_(1, []);
+    expect(eveningText(gym, g, A, r, "midnight", [], true).body).toMatch(/Saturday is still open too\.$/);
+  });
+
+  it("tells the others, and never what a break pact is about", () => {
+    const next = { ...gym, kind: "build" as const, cadence: "daily" as const, duration_days: 30, start_date: d(5) };
+    expect(keptGoingText(next, "Ana", d(2), [], false)).toEqual({ title: "🏋️ Hit the gym keeps going", body: "Ana added 30 more days, from Thursday. You're in, and your good days carry on." });
+    expect(keptGoingText({ ...next, start_date: d(2) }, "Ana", d(2), ["20 pages (was 10 pages)"], false).body).toBe("Ana added 30 more days, starting today. You're in, and your good days carry on. 20 pages (was 10 pages).");
+    expect(keptGoingText({ ...next, cadence: "weekly", duration_days: 28 }, "Ana", d(4), [], true).body).toBe("Ana added 4 more weeks, from tomorrow. You're in, and your good days carry on. Weeks run Thursday to Wednesday.");
+    const soda = keptGoingText({ ...next, title: "No soda", emoji: "🥤", kind: "break" }, "Ana", d(2), ["Up to 2 sodas a day"], false);
+    expect(soda.title).toBe("🥤 30 more days");
+    expect(soda.body).toBe("Ana added 30 more days, from Thursday. You're in, and your good days carry on. The rules changed, so have a look.");
   });
 });

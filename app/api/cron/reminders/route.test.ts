@@ -35,7 +35,16 @@ function table(name: string) {
 }
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: table }) }));
-vi.mock("@/lib/data", () => ({ fetchAll: async (build: () => { range: () => Promise<{ data: Row[] | null; error: unknown }> }) => build().range().then((r) => ({ data: r.data ?? [], error: r.error })) }));
+vi.mock("@/lib/data", () => ({ fetchAll: async (build: () => { range: () => Promise<{ data: Row[] | null; error: unknown }> }) => build().range().then((r) => ({ data: r.data ?? [], error: r.error })),
+  // earlier_stretches(): every stretch before these pacts, with everyone's rows
+  loadEarlier: async ({ pacts }: { pacts: string[] }) => {
+    const before: Row[] = [];
+    for (const id of pacts) {
+      for (let p = db.pacts.find((x) => x.id === id); (p = db.pacts.find((x) => x.id === p!.previous_id)); ) if (!before.some((x) => x.id === p!.id)) before.push({ ...p, ...Object.fromEntries(["members", "checkins", "misses"].map((k) => [k, (db[k === "members" ? "pact_members" : k] ?? []).filter((r) => r.pact_id === p!.id)])) });
+    }
+    return { before, next: [] };
+  },
+}));
 vi.mock("@/lib/announce-send", () => ({ sendDueAnnouncements: async () => ({ sent: 0, failed: 0 }) }));
 vi.mock("@/lib/push", () => ({
   sendPush: async (ids: string[], p: { title: string; body: string }) => {
@@ -117,7 +126,7 @@ describe("the reminder cron", () => {
     db.checkins = [...log("ana", ...days, 14), ...log("ben", ...days)];
     await hours(15, 17);
     expect(got()).toEqual(["15T09 ben: 📖 Saturday is still open", "16T09 ana: 📖 14 days of Read, done", "16T09 ben: 📖 14 days of Read, done"]);
-    expect(sent.map((s) => s.body).slice(1)).toEqual(["14 good days in 14, 27 between you. Go again?", "13 good days in 14, 27 between you. Go again?"]);
+    expect(sent.map((s) => s.body).slice(1)).toEqual(["14 good days in 14, 27 between you. Keep going?", "13 good days in 14, 27 between you. Keep going?"]);
   });
 
   it("doesn't mention yesterday to someone who said they didn't do it", async () => {
@@ -139,6 +148,38 @@ describe("the reminder cron", () => {
     broken = "checkins";
     expect((await runAt(d(4), 20)).status).toBe(500);
     expect(got()).toEqual([]);
+  });
+
+  describe("kept going, from the 15th", () => {
+    const both = (over: Row = {}) => {
+      db.pacts = [pact(over), pact({ ...over, id: "q", previous_id: "p", start_date: d(15) })];
+      db.pact_members = ["p", "q"].flatMap((pact_id) => ["ana", "ben"].map((u) => member(u, { pact_id, joined_on: pact_id === "q" ? d(15) : START })));
+    };
+    const first = Array.from({ length: 13 }, (_, i) => i + 1);
+
+    it("nobody hears it's over, and the pushes are the ones a day in the middle has", async () => {
+      both();
+      db.checkins = [...log("ana", ...first, 14), ...log("ben", ...first)];
+      await hours(15, 15);
+      expect(got()).toEqual(["15T09 ben: 📖 Saturday is still open", "15T20 ana: 📖 Still time for Read", "15T20 ben: 📖 Still time for Read"]);
+      expect(sent[1].body).toBe("One more makes 15. Check in before midnight.");
+      expect(sent[2].body).toBe("One more makes 14. Check in before midnight. Saturday is still open too.");
+    });
+
+    it("yesterday alone is asked about in the morning, once", async () => {
+      both();
+      db.checkins = [...log("ana", ...first, 14), ...log("ben", ...first), ...log("ana", 15), ...log("ben", 15)].map((c, i) => (i > 26 ? { ...c, pact_id: "q" } : c));
+      await hours(15, 16);
+      expect(got()).toEqual(["15T09 ben: 📖 Saturday is still open", "16T20 ana: 📖 Still time for Read", "16T20 ben: 📖 Still time for Read"]);
+    });
+
+    it("break: the last day is asked about the next morning, and never the habit", async () => {
+      both({ kind: "break", title: "No soda", subject: "soda" });
+      db.checkins = [...log("ana", ...first), ...log("ben", ...first)];
+      await hours(15, 15);
+      expect(got()).toEqual(["15T09 ana: 📖 How did yesterday go?", "15T09 ben: 📖 How did yesterday go?"]);
+      expect(sent.some((s) => /soda/i.test(s.title + s.body))).toBe(false);
+    });
   });
 
   it("writes no freezes", async () => {

@@ -4,7 +4,8 @@ import { addDays, todayIn } from "./dates";
 import { goodDaysState } from "./good-days";
 import { sendPush } from "./push";
 import { checkinMessages } from "./push-rules";
-import { fetchAll, type Pact } from "./data";
+import { fetchAll, loadEarlier, type Pact } from "./data";
+import { buildBefore } from "./rounds";
 import { formatValue } from "./measure";
 import { deadlineText, pactDeadline, tzFor } from "./reminders";
 
@@ -21,7 +22,7 @@ export async function notifyCheckin(pactId: string, actorId: string, day: string
     .select("user_id");
   if (!claimed?.length) return;
 
-  const [{ data: pact }, { data: members }, checkins, { data: misses }] = await Promise.all([
+  const [{ data: pact }, { data: members }, checkins, { data: misses }, earlier] = await Promise.all([
     admin.from("pacts").select("*").eq("id", pactId).single<Pact>(),
     admin.from("pact_members").select("user_id,joined_on,left_on,profile:profiles(display_name,timezone)").eq("pact_id", pactId),
     fetchAll<{ user_id: string; day: string; value: number | null }>(() =>
@@ -29,6 +30,7 @@ export async function notifyCheckin(pactId: string, actorId: string, day: string
     ),
     // who already said they didn't do it yesterday
     admin.from("misses").select("user_id,day").eq("pact_id", pactId).gte("day", addDays(day, -1)),
+    loadEarlier({ pacts: [pactId] }),
   ]);
   // break pacts: partners hear how yesterday went in the morning, never in real time
   if (!pact || !members || checkins.error || pact.kind === "break") return;
@@ -37,7 +39,7 @@ export async function notifyCheckin(pactId: string, actorId: string, day: string
   // undone before this ran
   if (!mine) return;
   const today = todayIn(pact.timezone);
-  const x = { pact, members: all, checkins: checkins.data, misses: misses ?? [], today };
+  const x = { pact, members: all, checkins: checkins.data, misses: misses ?? [], today, before: buildBefore(pact, earlier.before, null, today) };
   const messages = checkinMessages(pact, x, goodDaysState(x), {
     actor: actorId,
     name: (profileOf(all, actorId)?.display_name || "Your partner").trim(),
