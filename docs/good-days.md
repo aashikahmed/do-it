@@ -111,7 +111,9 @@ Settled while building:
 - A limit that comes down each week carries on from where it got to. Once it's at zero, the added days are "none at all".
 - Rules changed by hand leave everyone's own number alone. Only a level up moves the ones it has passed.
 - While the days you're on last, home shows only them. Joining in the last days joins the added ones too, and leaving leaves both.
-- On the first added day nobody is "new": people who brought good days are asked and reminded like on any other day.
+- On the first added day nobody is "new": people who brought good days are asked and reminded like on any other day. Someone who had gone quiet stays quiet until their next entry, with no reminders while others carry on. After days off in between, reminders work as in a new pact: once someone has started, the others get none until their own first entry.
+- Your own number, set or changed after days were added, goes along to them if they count the same thing.
+- Once days are added, the shelf shows the next badge even if the days left don't reach it.
 - "Lap 2" is only said on build pacts. With days off in between, the line says that instead.
 - The badge moment for a pact with earlier days has its own key on the device, so the first look after the release is quiet. The finish badge is from the first stretch someone finished.
 - Totals need days from stretches the viewer wasn't in. They're added up on the server, and only the numbers are sent.
