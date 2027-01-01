@@ -2,7 +2,7 @@
 
 import { useId, useMemo } from "react";
 import { goodDaysText } from "@/lib/good-days";
-import type { Lane, LaneMark, LanesModel } from "@/lib/lanes";
+import { fitName, type Lane, type LaneMark, type LanesModel } from "@/lib/lanes";
 import { oval } from "@/lib/oval";
 import { easeOut, useRun } from "./use-run";
 
@@ -13,6 +13,8 @@ import { easeOut, useRun } from "./use-run";
  */
 
 const EMBER = "#FF5B3A";
+/** room for a name and its number, in the middle of the track */
+const LEGEND = 80;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const font = (w: number, px: number) => ({ fontWeight: w, fontSize: `${px}px`, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" as const });
 const first = (name: string) => name.trim().split(/\s+/)[0] || "?";
@@ -99,6 +101,7 @@ export function TrackLanes({ model }: { model: LanesModel }) {
   const [, fy2] = T.pt(0, ROUT);
   const counts = model.lanes.map((l, k) => l.total - l.good + Math.round(l.good * (l.pos ? Math.min(1, (run.values[k] ?? 0) / l.pos) : 1)));
   const legend = model.lanes.length > 4 ? model.lanes.slice(0, 3) : model.lanes;
+  const digits = Math.max(...legend.map((l) => String(l.total).length));
   const more = model.lanes.length - legend.length + model.hidden;
   const label = `${model.lanes.map((l) => `${first(l.name)} ${goodDaysText(l.total)}`).join(", ")}. ${model.finished ? "Finished." : `${total - model.today} days to the finish.`}`;
 
@@ -206,18 +209,18 @@ export function TrackLanes({ model }: { model: LanesModel }) {
             const y = 100 - ((legend.length + (more ? 1 : 0) - 1) * 17) / 2 + k * 17;
             return (
               <g key={l.userId}>
-                <circle cx={121} cy={r1(y - 4)} r={4.5} fill={l.color} />
-                <text x={130} y={r1(y)} fill="currentColor" style={font(700, 11.5)}>
-                  {first(l.name).slice(0, 9)}
+                <circle cx={116} cy={r1(y - 4)} r={4.5} fill={l.color} />
+                <text x={125} y={r1(y)} fill="currentColor" style={font(700, 11.5)}>
+                  {fitName(first(l.name), (LEGEND - digits * 0.66 * 11.5 - 2) / 11.5)}
                 </text>
-                <text x={200} y={r1(y)} textAnchor="end" fill="currentColor" fillOpacity={0.85} style={font(800, 11.5)}>
+                <text x={125 + LEGEND} y={r1(y)} textAnchor="end" fill="currentColor" fillOpacity={0.85} style={font(800, 11.5)}>
                   {counts[model.lanes.indexOf(l)]}
                 </text>
               </g>
             );
           })}
           {more > 0 && (
-            <text x={130} y={r1(100 - ((legend.length + 1 - 1) * 17) / 2 + legend.length * 17)} fill="currentColor" fillOpacity={0.75} style={font(600, 10.5)}>
+            <text x={125} y={r1(100 - ((legend.length + 1 - 1) * 17) / 2 + legend.length * 17)} fill="currentColor" fillOpacity={0.75} style={font(600, 10.5)}>
               and {more} more
             </text>
           )}

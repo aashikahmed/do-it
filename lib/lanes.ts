@@ -145,3 +145,23 @@ export function buildLanes({ pact, goodDays, members, me, today, light = false, 
   const weekEnd = goodDays.week ? diffDays(pact.start_date, goodDays.week.end) + 1 : null;
   return { total, today: todayAt, lanes, finished: ended, hidden: Math.max(0, members.length - shown.length), weekEnds, weekEnd };
 }
+
+/** About how wide a letter is in bold, as a share of the font size. On the wide side: names have to fit, not fill. */
+function letterWidth(c: string) {
+  if (/^[ijlIı.,'’|\-]/.test(c)) return 0.34;
+  if (/^[frtJ1 ]/.test(c)) return 0.46;
+  if (/^[mwMW@]/.test(c)) return 0.96;
+  if (/^[A-Z]/.test(c)) return 0.74;
+  // Latin letters with accents are as wide as without; other scripts and emoji can take a full square
+  return /^[\u0020-\u024f]/.test(c) ? 0.62 : 1.05;
+}
+
+/** A name cut to `width` (in font sizes) with "…", for drawings, where text can't shorten itself. */
+export function fitName(name: string, width: number) {
+  const letters = Array.from(new Intl.Segmenter().segment(name), (s) => s.segment);
+  const wide = (xs: string[]) => xs.reduce((n, c) => n + letterWidth(c), 0);
+  if (wide(letters) <= width) return name;
+  let n = letters.length;
+  while (n > 1 && wide(letters.slice(0, n)) + 0.8 > width) n--;
+  return `${letters.slice(0, n).join("")}…`;
+}
