@@ -8,10 +8,12 @@ import { notifyCheckin } from "@/lib/notify";
 import { sendPush } from "@/lib/push";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, isValidTimeZone, todayIn } from "@/lib/dates";
-import { breakModeOf, changesBody, draftRules } from "@/lib/edit";
+import { breakModeOf, changesBody, draftRules, newRules, type PactRules } from "@/lib/edit";
 import { ideaById } from "@/lib/explore/catalog";
 import { nextLevel } from "@/lib/explore/levels";
+import { carriedRules, nextStart } from "@/lib/keep-going";
 import { createSchema, type CreateInput } from "@/lib/pact-input";
+import { keptGoingText } from "@/lib/push-rules";
 import { breakTitle, firstName, inSentence, subjectOf } from "@/lib/view";
 import { deadlineText, pactDeadline, tzFor } from "@/lib/reminders";
 import { dayName, weekEndOn, weeksRun } from "@/lib/week";
@@ -41,8 +43,10 @@ function friendly(msg: string | undefined) {
     "You left this pact, so you can't rejoin it",
     "Pact not found",
     "This pact is still going",
+    "You can add more days from three days before the end",
+    "The days before this aren't over by then",
+    "More days were already added after this one",
     "This pact has no number to set",
-    "You've checked in, so your number stays for this round",
     "This pact has no next level",
     "Pick two to four ideas",
     "That's plenty of links for today",
@@ -55,7 +59,6 @@ function friendly(msg: string | undefined) {
     "Say what you're giving up",
     "Set a daily limit",
     "You can change a day once it's over",
-    "This round can't be changed any more",
     "Check the number and try again",
     "There's nothing to save",
     "That's too many days at once",
@@ -63,6 +66,9 @@ function friendly(msg: string | undefined) {
     "That would already be over",
     "Leave at least one day without a day off",
   ];
+  // the database still says "round", which nothing on screen does
+  if (msg.includes("your number stays for this round")) return "You've checked in, so your number stays until these days are over";
+  if (msg.includes("This round can't be changed")) return "These days can't be changed any more";
   const hit = known.find((k) => msg.includes(k));
   if (hit) return hit;
   // set_day() says "Days off always count", from when they did
@@ -340,57 +346,94 @@ export async function suggestIdea(text: string): Promise<ActionResult> {
   return error ? fail(friendly(error.message)) : { ok: true };
 }
 
+const keepGoingSchema = z.object({
+  pactId: uuid,
+  /** how long for, with the rules as they are */
+  days: z.number().int().min(7).max(365).optional(),
+  /** or rules changed first (its length is in there) */
+  rules: rulesSchema.omit({ startDate: true }).optional(),
+  /** or the idea's next level, worked out here from the pact itself */
+  levelUp: z.boolean().optional(),
+});
+
 /**
- * "Go again": start the next round of a finished pact with the same settings and everyone still in it. `levelUp` starts
- * it at the idea's next level instead, worked out here from the pact itself.
+ * Keep going: add more days to a pact that's ending or has ended, for everyone still in it. They start the day after its
+ * last one, or today if that's gone by. `created` is false when someone else got there first: then it's theirs, unchanged.
  */
-export async function startNextRound(pactId: string, levelUp = false): Promise<ActionResult<{ id: string }>> {
-  if (!uuid.safeParse(pactId).success) return fail("Pact not found");
+export async function keepGoing(input: z.input<typeof keepGoingSchema>): Promise<ActionResult<{ id: string; created: boolean }>> {
+  const parsed = keepGoingSchema.safeParse(input);
+  if (!parsed.success) return fail("Check the details and try again");
+  const v = parsed.data;
   const { supabase, userId } = await requireUser();
-  const { data: existing } = await supabase.from("pacts").select("id").eq("previous_id", pactId).maybeSingle();
-  if (existing) return { ok: true, data: { id: existing.id as string } };
-  const up = levelUp ? nextLevel(((await supabase.from("pacts").select("*").eq("id", pactId).maybeSingle<Pact>()).data ?? {}) as Pact) : null;
-  if (levelUp && !up) return fail("There's no next level for this one");
-  const r = up && draftRules(up.draft, up.idea.kind, todayIn("UTC"));
-  const { data: id, error } = await (r
-    ? supabase.rpc("start_next_level", {
-        p_prev: pactId,
-        p_level: up.level,
-        p_title: up.idea.kind === "break" ? breakTitle(up.idea.subject, up.draft.mode) : null,
-        p_cadence: r.cadence,
-        p_times_per_week: r.times_per_week,
-        p_duration_days: r.duration_days,
-        p_measure: r.measure,
-        p_direction: r.direction,
-        p_unit: r.unit,
-        p_target: r.target,
-        p_rest_days: r.rest_days,
-        p_limit_step: r.limit_step,
-        p_ask_next_morning: r.ask_next_morning,
-      })
-    : supabase.rpc("start_next_round", { p_prev: pactId }));
-  if (error || !id) return fail(friendly(error?.message));
-  after(async () => {
-    const admin = createAdminClient();
-    const [{ data: pact }, { data: members }, name] = await Promise.all([
-      admin.from("pacts").select("title,emoji,round,created_by,kind,cadence,start_date").eq("id", id).single(),
-      admin.from("pact_members").select("user_id").eq("pact_id", id).is("left_on", null),
-      displayName(userId),
-    ]);
-    // a racing tap returns the round someone else made; only its creator announces it
-    if (!pact || pact.created_by !== userId) return;
-    await sendPush(
-      (members ?? []).map((m) => m.user_id).filter((u) => u !== userId),
-      {
-        title: pact.kind === "break" ? `${pact.emoji} Round ${pact.round} is on` : `${pact.emoji} Round ${pact.round} of ${pact.title} is on`,
-        body: `${name.split(" ")[0]} started it${up && pact.kind !== "break" ? `, one level up: ${up.text.charAt(0).toLowerCase()}${up.text.slice(1)}` : ""}. You're in, starting today.${pact.cadence === "weekly" ? ` Weeks run ${weeksRun(pact.start_date)}.` : ""}`,
-        url: `/p/${id}`,
-        tag: `pact-${id}`,
-      },
-    );
+  const { data: row } = await supabase.from("pacts").select("*").eq("id", v.pactId).maybeSingle<Pact>();
+  if (!row) return fail("Pact not found");
+  const num = (x: number | null) => (x === null ? null : Number(x));
+  const pact: Pact = { ...row, target: num(row.target), limit_step: num(row.limit_step) };
+  const start = nextStart(pact, todayIn(pact.timezone));
+  const same = carriedRules(pact, v.days ?? pact.duration_days, start);
+  const up = v.levelUp ? nextLevel(pact) : null;
+  if (v.levelUp && !up) return fail("There's no next level for this one");
+  const w = v.rules;
+  const r: PactRules = up
+    ? draftRules(up.draft, up.idea.kind, start)
+    : w
+      ? {
+          cadence: w.cadence,
+          times_per_week: w.cadence === "daily" ? 7 : w.timesPerWeek,
+          duration_days: w.durationDays,
+          start_date: start,
+          measure: w.measure,
+          direction: w.direction,
+          unit: w.unit || null,
+          target: w.measure !== "none" && w.target ? w.target : null,
+          rest_days: w.restDays ?? 0,
+          limit_step: w.limitStep ?? null,
+          ask_next_morning: !!w.askNextMorning,
+        }
+      : same;
+  // what a break pact is called follows from how much is OK ("No soda", "Less soda")
+  const title =
+    up?.idea.kind === "break" ? breakTitle(up.idea.subject, up.draft.mode) : pact.kind === "break" && breakModeOf(r) !== breakModeOf(pact) ? breakTitle(subjectOf(pact), breakModeOf(r)) : null;
+  const { data, error } = await supabase.rpc("keep_going", {
+    p_prev: v.pactId,
+    p_title: title,
+    p_cadence: r.cadence,
+    p_times_per_week: r.times_per_week,
+    p_duration_days: r.duration_days,
+    p_measure: r.measure,
+    p_direction: r.direction,
+    p_unit: r.unit,
+    p_target: r.target,
+    p_rest_days: r.rest_days,
+    p_limit_step: r.limit_step,
+    p_ask_next_morning: r.ask_next_morning,
+    p_level: up?.level ?? null,
   });
+  if (error || !data) return fail(friendly(error?.message));
+  const { id, created } = data as { id: string; created: boolean };
+  // a tap that came second finds the first one's days: whoever added them has told everyone
+  if (created) {
+    after(async () => {
+      const admin = createAdminClient();
+      const [{ data: next }, { data: members }, name] = await Promise.all([
+        admin.from("pacts").select("*").eq("id", id).single<Pact>(),
+        admin.from("pact_members").select("user_id").eq("pact_id", id).is("left_on", null),
+        displayName(userId),
+      ]);
+      if (!next) return;
+      const today = todayIn(next.timezone);
+      const now = { ...next, target: num(next.target), limit_step: num(next.limit_step) };
+      const moved = next.cadence === "weekly" && (pact.cadence !== "weekly" || weeksRun(pact.start_date) !== weeksRun(next.start_date));
+      const { title: head, body } = keptGoingText(next, firstName(name), today, newRules(same, now, next.kind, today), moved);
+      await sendPush(
+        (members ?? []).map((m) => m.user_id).filter((u) => u !== userId),
+        // until the new days start, the pact people know is the one that's still on
+        { title: head, body, url: `/p/${next.start_date > today ? pact.id : id}`, tag: `pact-${id}` },
+      );
+    });
+  }
   refresh();
-  return { ok: true, data: { id: id as string } };
+  return { ok: true, data: { id, created } };
 }
 
 // ───────────────────────── check-ins ─────────────────────────
@@ -476,7 +519,7 @@ export async function undoCheckIn(input: { pactId: string; day: string }): Promi
 }
 
 /**
- * Change one of your own days from Activity: any day of the round that's over, until a week after it ends.
+ * Change one of your own days from Activity: any day of the pact that's over, until a week after it ends.
  * did = I did it (break pacts: I stayed off it), otherwise I didn't (I gave in). The database checks the rules and
  * keeps what the day said before. Quiet on purpose: no push.
  */
