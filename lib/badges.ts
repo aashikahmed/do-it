@@ -30,10 +30,15 @@ export interface BadgesModel {
   next: { m: number; need: number; progress: number; bonus: boolean } | null;
   /** the badge for finishing, once: `on` is the last day of the first stretch they finished with a good day. null if it's over and there's none for them. */
   finish: { on: Day | null } | null;
+  /** more days have been added after these */
+  goesOn: boolean;
 }
 
-/** `before`: their earlier stretches, oldest first (Before.stretches) */
-export function buildBadges(pact: Pick<PactCore, "rest_days" | "cadence">, g: GoodDays, userId: string, before: Pick<Stretch, "start" | "end" | "days" | "good">[] = []): BadgesModel {
+/**
+ * `before`: their earlier stretches, oldest first (Before.stretches). `goesOn`: more days have been added after this
+ * stretch, so there's always a next one, whether or not the days left here reach it.
+ */
+export function buildBadges(pact: Pick<PactCore, "rest_days" | "cadence">, g: GoodDays, userId: string, before: Pick<Stretch, "start" | "end" | "days" | "good">[] = [], goesOn = false): BadgesModel {
   const me = g.people[userId];
   const good = me?.total ?? 0;
   const brought = good - (me?.good ?? 0);
@@ -42,7 +47,12 @@ export function buildBadges(pact: Pick<PactCore, "rest_days" | "cadence">, g: Go
   const reached = [...before, { start: g.startDate, days }].flatMap((s) => s.days.flatMap((d, i) => (d === "good" ? [addDays(s.start, i)] : [])));
   const { total } = g.possible;
   const goal = g.cadence === "weekly" ? Math.floor((total * g.perWeek) / 7) : total;
-  const every = MILESTONES.filter((m) => m <= brought + total).map((m) => ({ m, on: reached[m - 1] ?? null, bonus: m > brought + goal }));
+  const upTo = goesOn ? (MILESTONES.find((m) => m > good) ?? 0) : 0;
+  const every = MILESTONES.filter((m) => m <= Math.max(brought + total, upTo)).map((m) => {
+    const on = reached[m - 1] ?? null;
+    // what's past this stretch's pace is within reach of the next one's
+    return { m, on, bonus: m > brought + goal && !(goesOn && !on) };
+  });
   const earned = every.filter((b) => b.on !== null);
 
   // the good days still open to them: from today on without days off, and yesterday while it can be logged
@@ -50,19 +60,19 @@ export function buildBadges(pact: Pick<PactCore, "rest_days" | "cadence">, g: Go
   const open = days.filter((d, i) => d === "today" || (d === "ahead" && !isRestDay(pact, addDays(g.startDate, i))) || (d === "empty" && i === at - 1)).length;
   const up = every.find((b) => b.on === null);
   const prev = earned.at(-1)?.m ?? 0;
-  const next = !ended && up && up.m - good <= open ? { m: up.m, need: up.m - good, progress: (good - prev) / (up.m - prev), bonus: up.bonus } : null;
+  const next = !ended && up && (goesOn || up.m - good <= open) ? { m: up.m, need: up.m - good, progress: (good - prev) / (up.m - prev), bonus: up.bonus } : null;
 
   // an earlier stretch that's still running hasn't been finished yet
   const finished = [...before, { start: g.startDate, end: g.endDate, good: me?.good ?? 0 }].find((s) => s.good > 0 && s.end < g.today);
-  return { good, all: ended ? earned : every, earned, next, finish: finished ? { on: finished.end } : ended ? null : { on: null } };
+  return { good, goesOn, all: ended ? earned : every, earned, next, finish: finished ? { on: finished.end } : ended ? null : { on: null } };
 }
 
 /** The line under the shelf: "7 more to your 21-day badge" */
-export function badgeLine(b: Pick<BadgesModel, "earned" | "next" | "finish">): string {
+export function badgeLine(b: Pick<BadgesModel, "earned" | "next" | "finish" | "goesOn">): string {
   if (b.next?.m === 1) return "Your first good day earns a badge";
   if (b.next) return `${b.next.need} more to your ${b.next.m}-day ${b.next.bonus ? "bonus " : ""}badge`;
-  if (b.finish && !b.finish.on) return "The last one comes at the finish";
-  const n = b.earned.length + (b.finish ? 1 : 0);
+  if (b.finish && !b.finish.on && !b.goesOn) return "The last one comes at the finish";
+  const n = b.earned.length + (b.finish?.on ? 1 : 0);
   return `${n} ${n === 1 ? "badge" : "badges"} earned`;
 }
 

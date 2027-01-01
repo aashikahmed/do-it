@@ -57,7 +57,7 @@ export function PactCard({ b, me }: { b: PactBundle; me: string }) {
       {g.phase !== "upcoming" && (
         <div className="mt-4">
           {isBreak ? (
-            <TileWeek model={buildTiles(g, me)} badges={buildBadges(b.pact, g, me, b.before.stretches)} pactId={b.pact.id} pace={pace} ended={ended} />
+            <TileWeek model={buildTiles(g, me)} badges={buildBadges(b.pact, g, me, b.before.stretches, !!b.next?.mine)} pactId={b.pact.id} pace={pace} ended={ended} />
           ) : (
             lanes && <StraightLanes model={lanes} pactId={b.pact.id} />
           )}

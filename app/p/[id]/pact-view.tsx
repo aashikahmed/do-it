@@ -57,7 +57,7 @@ export function PactView({ b: shared, me, levels, up }: { b: PactBundle; me: Me;
   const setBurst = useCallback((x: Moment) => setMoments((q) => ({ ...q, waiting: [...q.waiting, x] })), []);
   const burst = moments.waiting[0];
   useFinishMoment(b, me.id, setBurst);
-  const badges = useMemo(() => buildBadges(pact, b.goodDays, me.id, b.before.stretches), [pact, b.goodDays, me.id, b.before.stretches]);
+  const badges = useMemo(() => buildBadges(pact, b.goodDays, me.id, b.before.stretches, !!b.next?.mine), [pact, b.goodDays, me.id, b.before.stretches, b.next?.mine]);
   useBadgeMoment(b, me.id, badges, setBurst);
   const arriving = moments.waiting.find((x) => x.badge)?.badge ?? null;
   const momentDone = useCallback(() => setMoments((q) => ({ shown: q.shown + 1, waiting: q.waiting.slice(1) })), []);

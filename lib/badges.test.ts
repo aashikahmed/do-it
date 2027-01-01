@@ -100,7 +100,7 @@ describe("celebrating a badge", () => {
   });
 
   it("doesn't count down to the very first badge", () => {
-    expect(badgeLine({ earned: [], next: { m: 1, need: 1, progress: 0, bonus: false }, finish: { on: null } })).toBe("Your first good day earns a badge");
+    expect(badgeLine({ earned: [], next: { m: 1, need: 1, progress: 0, bonus: false }, finish: { on: null }, goesOn: false })).toBe("Your first good day earns a badge");
   });
 });
 
@@ -138,5 +138,24 @@ describe("badges over more than one stretch", () => {
 
   it("go up to a year", () => {
     expect(MILESTONES.slice(-6)).toEqual([90, 120, 150, 180, 250, 365]);
+  });
+});
+
+describe("once more days are added", () => {
+  const at = (pact: PactCore, today: number, good: number[], goesOn: boolean) => {
+    const g = goodDaysState({ pact, members: [{ user_id: ME, joined_on: d(1) }], checkins: good.map((n) => ({ user_id: ME, day: d(n) })), misses: [], today: d(today) });
+    return buildBadges(pact, g, ME, [], goesOn);
+  };
+  it("there's a next badge, even when the days left don't reach it", () => {
+    expect(badgeLine(at(run, 28, seq(1, 24), false))).toBe("The last one comes at the finish");
+    const b = at(run, 28, seq(1, 24), true);
+    expect(badgeLine(b)).toBe("6 more to your 30-day badge");
+    expect(b.next).toMatchObject({ m: 30, need: 6 });
+  });
+  it("also past this one's length, and never as a bonus", () => {
+    const b = at(fiveAWeek, 27, seq(1, 22), true);
+    expect(b.next).toMatchObject({ m: 30, need: 8, bonus: false });
+    expect(b.all.at(-1)).toEqual({ m: 30, on: null, bonus: false });
+    expect(badgeLine(at(run, 30, seq(1, 30), true))).toBe("10 more to your 40-day badge");
   });
 });
