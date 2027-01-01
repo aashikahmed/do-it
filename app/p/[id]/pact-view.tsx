@@ -3,14 +3,15 @@
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { askForHelp, callMiss, checkIn, leavePact, nudge, saveCravingPlan, setDay, startNextRound, undoCheckIn } from "@/lib/client-actions";
 import { Avatar } from "@/components/avatar";
 import { HeartRow } from "@/components/hearts";
 import { Burst } from "@/components/burst";
 import { BottomDock } from "@/components/bottom-dock";
 import { TrackLanes } from "@/components/lanes";
-import { TokenCalendar } from "@/components/tokens";
+import { BadgeShelf } from "@/components/badges";
+import { TileCalendar } from "@/components/tiles";
 import { HoldButton } from "@/components/hold-button";
 import { Live } from "@/components/live";
 import { PushCard } from "@/components/push";
@@ -21,7 +22,7 @@ import { canChangeDay } from "@/lib/activity";
 import type { Checkin, Me, Member, PactBundle } from "@/lib/data";
 import { diffDays, formatDay, type Day } from "@/lib/dates";
 import { backOnIt, dayKind, goodDaysText, yesterdayOpen, type PersonWeek } from "@/lib/good-days";
-import { betweenText, cadenceText, cameAlong, firstName, listNames, notStartedText, progressText, sinceDay, startsText, subjectOf } from "@/lib/view";
+import { betweenText, cadenceText, cameAlong, firstName, listNames, notStartedText, progressText, sinceDay, startsText, subjectOf, weekCount } from "@/lib/view";
 import { limitOn } from "@/lib/streak";
 import { dayName, daysNeeded, weekDays, weekNote, weekRange, weeksRun } from "@/lib/week";
 import { WeekDots, WeekLetters } from "@/components/week-strip";
@@ -30,7 +31,8 @@ import { useViewerTimeZone } from "@/components/time-zone";
 import { FEELS, formatAvg, formatValue, isBetter, progressStats, targetText, type Feel, type Tracking } from "@/lib/measure";
 import type { Series } from "@/lib/rounds";
 import { buildLanes } from "@/lib/lanes";
-import { buildTokens, topToken } from "@/lib/tokens";
+import { badgeMoment, badgeNews, buildBadges, hasShelf, topBadge, type BadgesModel } from "@/lib/badges";
+import { buildTiles } from "@/lib/tiles";
 import { logAvatarTap } from "@/lib/track";
 import { ValueInput } from "@/components/measure-input";
 import { Activity } from "./activity";
@@ -53,18 +55,22 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [numberOpen, setNumberOpen] = useState(false);
-  // one at a time: a check-in that also earns a token gets both, the token after the good day
+  // one at a time: a check-in that also earns a badge gets both, the badge after the good day
   const [moments, setMoments] = useState<{ shown: number; waiting: Moment[] }>({ shown: 0, waiting: [] });
   const setBurst = useCallback((x: Moment) => setMoments((q) => ({ ...q, waiting: [...q.waiting, x] })), []);
   const burst = moments.waiting[0];
   useFinishMoment(b, me.id, setBurst);
+  const badges = useMemo(() => buildBadges(pact, b.goodDays, me.id), [pact, b.goodDays, me.id]);
+  useBadgeMoment(b, me.id, badges, setBurst);
+  const arriving = moments.waiting.find((x) => x.badge)?.badge ?? null;
+  const momentDone = useCallback(() => setMoments((q) => ({ shown: q.shown + 1, waiting: q.waiting.slice(1) })), []);
   const [tab, setTab] = useState<"today" | "progress">("today");
   const isSolo = members.length === 1;
 
   return (
     <main data-color={pact.color} className="min-h-dvh pb-6">
       <Live pactIds={[pact.id]} days={[{ tz: pact.timezone, today: b.today }]} />
-      <Hero b={b} me={me} onMenu={() => setMenuOpen(true)} onCelebrate={setBurst} />
+      <Hero b={b} me={me} badges={badges} arriving={arriving} onMenu={() => setMenuOpen(true)} />
 
       {phase !== "upcoming" && (
         <div className="sticky top-0 z-20 bg-mist/90 px-4 pt-safe pb-1 backdrop-blur-md [padding-top:max(env(safe-area-inset-top),8px)]">
@@ -137,16 +143,15 @@ export function PactView({ b: shared, me, series, levels, up }: { b: PactBundle;
       />
       <NumberSheet b={b} levels={levels} open={numberOpen} onClose={() => setNumberOpen(false)} />
       <EditPact b={shared} me={me.id} open={editing && phase !== "ended"} onClose={() => setEditing(false)} />
-      <Burst id={moments.shown} show={!!burst} title={burst?.title ?? ""} subtitle={burst?.subtitle} onDone={() => setMoments((q) => ({ shown: q.shown + 1, waiting: q.waiting.slice(1) }))} />
+      <Burst id={moments.shown} show={!!burst} title={burst?.title ?? ""} subtitle={burst?.subtitle} badge={burst?.badge} onDone={momentDone} />
     </main>
   );
 }
 
 // ───────────────────────── hero ─────────────────────────
 
-function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: () => void; onCelebrate: Celebrate }) {
+function Hero({ b, me, badges, arriving, onMenu }: { b: PactBundle; me: Me; badges: BadgesModel; arriving: number | null; onMenu: () => void }) {
   const { pact, goodDays } = b;
-  const ended = goodDays.phase === "ended";
   const mine = goodDays.people[me.id];
   const big = mine?.good ?? 0;
   const between = betweenText(goodDays);
@@ -155,22 +160,7 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
     () => (isBreak ? null : buildLanes({ pact, goodDays, members: b.members, me: me.id, today: b.today })),
     [isBreak, pact, goodDays, b.members, me.id, b.today],
   );
-  const tokens = useMemo(
-    () => (isBreak ? buildTokens({ pact, phase: goodDays.phase, userId: me.id, checkins: b.checkins, misses: b.misses, today: b.today }) : null),
-    [isBreak, pact, goodDays.phase, me.id, b.checkins, b.misses, b.today],
-  );
-  // a token you haven't seen yet lands once the calendar has filled in (the finish has its own moment)
-  const tokenLanded = () => {
-    if (!tokens || ended) return;
-    const top = topToken(tokens);
-    const key = `doit-token-${pact.id}-${me.id}`;
-    try {
-      if (top > Number(localStorage.getItem(key) ?? 0)) {
-        localStorage.setItem(key, String(top));
-        onCelebrate({ title: `${top}-day token`, subtitle: `${goodDaysText(top)}. It's yours to keep.` });
-      }
-    } catch {}
-  };
+  const tiles = useMemo(() => (isBreak ? buildTiles(goodDays, me.id) : null), [isBreak, goodDays, me.id]);
   return (
     <section className="bg-[var(--pact)] px-5 pt-safe pb-7 text-[var(--pact-ink)]">
       <div className="flex items-center justify-between pt-1">
@@ -240,15 +230,14 @@ function Hero({ b, me, onMenu, onCelebrate }: { b: PactBundle; me: Me; onMenu: (
 
       {goodDays.phase !== "upcoming" && (
         <div className="mt-6">
-          {tokens ? <TokenCalendar model={tokens} onSettled={tokenLanded} /> : lanes && <TrackLanes model={lanes} />}
+          {tiles && <TileCalendar model={tiles} badges={badges} arriving={arriving} />}
+          {lanes && <TrackLanes model={lanes} />}
+          {lanes && hasShelf(badges) && <BadgeShelf model={badges} arriving={arriving} className="mt-4 rounded-[24px] bg-ink p-3.5 text-white" />}
         </div>
       )}
     </section>
   );
 }
-
-/** "4 of 5 this week", or "6 days this week" past the target */
-const weekCount = (w: PersonWeek) => (w.count > w.target ? `${w.count} days this week` : `${w.count} of ${w.target} this week`);
 
 // ───────────────────────── roster ─────────────────────────
 
@@ -566,7 +555,7 @@ function canLogYesterday(b: PactBundle, me: string) {
 }
 
 type LogDay = "today" | "yesterday" | "earlier";
-type Moment = { title: string; subtitle?: string };
+type Moment = { title: string; subtitle?: string; badge?: number };
 type Entry = { value: number | null; note: string | null; feel: Feel | null };
 
 /** What a good day is met with: your new number, and "Back on it" when it follows a gap or a slip. `b` is from before it's saved. */
@@ -1148,6 +1137,45 @@ function SoloInvite({ b }: { b: PactBundle }) {
 }
 
 // ───────────────────────── recap ─────────────────────────
+
+/**
+ * A badge earned since this device last looked gets a full-screen moment, once. The first look on a device only takes
+ * note of what's already there. The storage key is from when badges were called tokens: what people have seen stays seen.
+ */
+function useBadgeMoment(b: PactBundle, me: string, badges: BadgesModel, show: (x: Moment) => void) {
+  const top = topBadge(badges);
+  const ended = b.goodDays.phase === "ended";
+  const key = `doit-token-${b.pact.id}-${me}`;
+  // also kept here, for browsers that store nothing
+  const known = useRef<number | null>(null);
+  useEffect(() => {
+    const opening = known.current === null;
+    let seen = known.current;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved !== null) seen = Math.max(seen ?? 0, Number(saved) || 0);
+    } catch {}
+    const news = badgeNews({ top, seen, ended, opening });
+    const note = () => {
+      known.current = news.seen;
+      try {
+        localStorage.setItem(key, String(news.seen));
+      } catch {}
+    };
+    if (news.celebrate === null) return note();
+    const m = news.celebrate;
+    // after the calendar has filled in, or after the check-in's own moment has had time to come first.
+    // Noted only once it plays (effects can be set up and torn down before that).
+    const t = setTimeout(
+      () => {
+        note();
+        show(badgeMoment(m));
+      },
+      opening ? 2400 : 900,
+    );
+    return () => clearTimeout(t);
+  }, [top, ended, key, show]);
+}
 
 /** The first time you open a pact after it ends (within a week), it lands with a moment. */
 function useFinishMoment(b: PactBundle, me: string, show: (x: Moment) => void) {

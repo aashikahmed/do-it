@@ -9,6 +9,7 @@ import { dayKind, goodDaysText, type DayKind } from "@/lib/good-days";
 import { FEELS, formatDuration, formatShort, formatValue, pactDays, progressStats, type Tracking } from "@/lib/measure";
 import { firstName } from "@/lib/view";
 import { Avatar } from "./avatar";
+import { GOOD_TILE, HAD_TILE, TileGlyph } from "./tiles";
 
 /** Distinct, high-contrast line colors for comparing people (avatar colors can collide). */
 const SERIES = ["#10143a", "#2b3cf0", "#12b886", "#e08a00", "#7b4dff", "#ff5b3a", "#0d8bd9", "#f2457f", "#6b7280", "#a16207"];
@@ -268,8 +269,8 @@ const FEEL_BG: Record<number, React.CSSProperties> = {
 type OnPick = { can: (d: Day) => boolean; pick: (d: Day) => void } | undefined;
 
 /** a calendar day: a button when it's one of your own days you can fill in or change */
-function DayCell({ d, label, style, onPick }: { d: Day; label: string; style: CSSProperties; onPick: OnPick }) {
-  const cls = "flex aspect-square items-center justify-center rounded-[9px] text-[11px] font-bold";
+function DayCell({ d, label, style, look, onPick }: { d: Day; label: string; style: CSSProperties; look?: "good" | "had"; onPick: OnPick }) {
+  const cls = "flex aspect-square flex-col items-center justify-center rounded-[9px] text-[11px] leading-tight font-bold";
   if (onPick?.can(d)) {
     return (
       <button
@@ -280,12 +281,14 @@ function DayCell({ d, label, style, onPick }: { d: Day; label: string; style: CS
         style={style}
       >
         {Number(d.slice(8))}
+        {look && <TileGlyph look={look} className="h-2.5 w-2.5" />}
       </button>
     );
   }
   return (
     <span title={`${formatDay(d)}: ${label}`} className={cls} style={style}>
       {Number(d.slice(8))}
+      {look && <TileGlyph look={look} className="h-2.5 w-2.5" />}
     </span>
   );
 }
@@ -357,8 +360,8 @@ function FeelCalendar({ b, who, checkins, onPick }: { b: PactBundle; who: string
 
 const EMPTY_DAY: CSSProperties = { boxShadow: "inset 0 0 0 1.5px var(--color-line)", color: "var(--color-ink-3)" };
 const DAY_STYLE: Partial<Record<DayKind, CSSProperties>> = {
-  good: { backgroundColor: "var(--pact)", color: "var(--pact-ink)" },
-  bad: { backgroundColor: "#ffe2db", color: "#c4381b" },
+  good: GOOD_TILE,
+  bad: HAD_TILE,
   off: { ...EMPTY_DAY, backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1.4px)", backgroundSize: "6px 6px" },
 };
 
@@ -375,7 +378,7 @@ function DaysCalendar({ b, who, onPick }: { b: PactBundle; who: string; onPick: 
         <div className="mt-3 grid grid-cols-7 gap-1.5" role={onPick ? undefined : "img"} aria-label={onPick ? undefined : `${goodDaysText(b.goodDays.people[who]?.good ?? 0)} over ${days.length} days`}>
           {days.map((d) => {
             const kind = dayKind(b.goodDays, who, d);
-            return <DayCell key={d} d={d} label={label[kind] ?? ""} style={DAY_STYLE[kind] ?? EMPTY_DAY} onPick={onPick} />;
+            return <DayCell key={d} d={d} label={label[kind] ?? ""} style={DAY_STYLE[kind] ?? EMPTY_DAY} look={kind === "good" ? "good" : kind === "bad" ? "had" : undefined} onPick={onPick} />;
           })}
         </div>
       )}

@@ -1,6 +1,6 @@
 import type { Member, PactBundle } from "./data";
 import { formatDay, diffDays, type Day } from "./dates";
-import { dayKind, goodDaysText, yesterdayOpen, type GoodDays } from "./good-days";
+import { dayKind, goodDaysText, yesterdayOpen, type GoodDays, type PersonWeek } from "./good-days";
 import { unitFor } from "./measure";
 import { limitOn, type Cadence, type Kind } from "./streak";
 import { weekEndsText, weekNote } from "./week";
@@ -99,6 +99,9 @@ type ScheduleBits = {
   rest_days?: number;
   limit_step?: number | null;
 };
+
+/** "4 of 5 this week", or "6 days this week" past the target */
+export const weekCount = (w: Pick<PersonWeek, "count" | "target">) => (w.count > w.target ? `${w.count} days this week` : `${w.count} of ${w.target} this week`);
 
 /** The days a break pact allows each week ("some days a week"). */
 export function allowedDays(p: { times_per_week: number }) {
@@ -242,8 +245,8 @@ function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
     return pace === "met" ? { text: "Target met this week", tone: "done" } : { text: `${count} of ${target} this week`, tone: "info" };
   }
   if (n === 0) return { text: "A fresh start today", tone: "info" };
-  // "3 days without soda" would read as a run, and after a slip it isn't one
-  if (mine?.days.includes("bad")) return { text: goodDaysText(n), tone: "done" };
+  // "3 days without soda" would read as a run, and after a slip it isn't one. The card has the number itself already.
+  if (mine?.days.includes("bad")) return today === "good" ? { text: "Done for today", tone: "done" } : { text: `One more makes ${n + 1}`, tone: "info" };
   const days = n === 1 ? "day" : "days";
   return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${inSentence(subjectOf(pact))}`, tone: "done" };
 }

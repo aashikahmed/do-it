@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { addDays, type Day } from "./dates";
 import { backOnIt, canRemind, dayKind, goodDaysAfter, goodDaysState, goodDaysText, yesterdayOpen, type GoodDaysInput } from "./good-days";
 import { computePactState, type CheckinCore, type MemberCore, type MissCore, type PactCore } from "./streak";
-import { buildTokens } from "./tokens";
 
 const A = "a";
 const B = "b";
@@ -66,15 +65,6 @@ describe("what makes a day good", () => {
     const g = state({ ...quit, rest_days: 1 }, d(8), run(A, 2, 7)); // Sundays off
     expect(g.people[A].days.slice(0, 9)).toEqual(["off", "good", "good", "good", "good", "good", "good", "off", "ahead"]);
     expect(g.possible).toEqual({ total: 25 });
-  });
-
-  it("agrees with the tokens on a break pact", () => {
-    const pact = { ...quit, target: 2, rest_days: 1 };
-    const checkins = [...run(A, 1, 9), { user_id: A, day: d(10), value: 3 }];
-    const misses = on(A, 4, 12);
-    const t = buildTokens({ pact, phase: "active", userId: A, checkins, misses, today: d(14) });
-    expect(state(pact, d(14), checkins, misses).people[A].good).toBe(t.clean);
-    expect(t.clean).toBe(8);
   });
 });
 

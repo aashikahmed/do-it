@@ -87,6 +87,15 @@ Update `README.md` and `CLAUDE.md` in the same pull request: they describe the o
 - Home card: tiles on a white panel, so green and red read on every pact colour, with only the next badge.
 - Earning one: full-screen moment, once, then onto the shelf.
 
+Settled while building:
+- Nothing is stored. A badge's date is the day of the good day that reached it, so correcting an old day can move it, and undoing days can put a badge back to be earned again (without a second moment). A bad day never does either.
+- The first look on a device puts earned badges on the shelf quietly. Only ones earned after that get the moment, which stays until it's closed. After a check-in it plays second, behind "Back on it" or the day's own.
+- Milestones past a weekly pact's pace stay "bonus". One the days left can't reach isn't offered as the next.
+- The finish badge stays, for anyone with at least one good day, and build pacts get it too.
+- Pacts longer than 6 weeks put two weeks on a row, so 90 days still fit the screen.
+- The Progress and Earlier calendars of break pacts use the same green and red.
+- Home cards of build pacts keep their lanes, without a badge.
+
 ## Pull request 3: keep going
 
 - Each stretch stays its own pact row linked by `previous_id`. Screens show a person's good days summed over the linked rounds, with "24 before, 9 now". Badges count the total, and are never earned twice. Add milestones 120, 150, 180, 250 and 365.
