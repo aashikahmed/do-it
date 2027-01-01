@@ -34,12 +34,15 @@ export interface PersonWeek {
 }
 
 export interface PersonDays {
+  /** good days in this stretch */
   good: number;
+  /** their number: this stretch and every one before it */
+  total: number;
   /** every day of the pact, first to last */
   days: DayKind[];
   /** still in the pact */
   here: boolean;
-  /** has checked in or answered at least once; until then "Hasn't started yet" */
+  /** has checked in or answered at least once, or brought good days along; until then "Hasn't started yet" */
   started: boolean;
   /** the first of 3 or more days in a row (7 on weekly pacts) that ended with nothing logged, right up to today; or null */
   quietSince: Day | null;
@@ -63,8 +66,10 @@ export interface GoodDays {
   dayNumber: number;
   /** everyone who was ever in it, by user id */
   people: Record<string, PersonDays>;
-  /** everyone's good days together, people who left included */
+  /** everyone's good days together, earlier stretches and people who left included */
   between: number;
+  /** has anyone else ever been in it, earlier stretches included? */
+  group: boolean;
   /** good days one person could have: every day but days off */
   possible: { total: number };
   /** weekly pacts: the week in progress. `number` is 1-based, `daysLeft` includes today. */
@@ -82,6 +87,8 @@ export interface GoodDaysInput {
   misses: MissCore[];
   /** in the pact's timezone */
   today: Day;
+  /** good days from earlier stretches, by person and together (lib/rounds.ts) */
+  before?: { good: Record<string, number>; between: number };
 }
 
 /** Everyone's entries by day: the one place that decides what makes a day good. A miss on a build pact doesn't make a day bad. */
@@ -104,7 +111,7 @@ export function answersBy(pact: GoodDaysInput["pact"], checkins: CheckinCore[], 
 
 const QUIET_DAYS: Record<Cadence, number> = { daily: 3, weekly: 7 };
 
-export function goodDaysState({ pact, members, checkins, misses, today }: GoodDaysInput): GoodDays {
+export function goodDaysState({ pact, members, checkins, misses, today, before }: GoodDaysInput): GoodDays {
   const startDate = pact.start_date;
   const endDate = pactEndDate(pact);
   const length = pact.duration_days;
@@ -144,9 +151,12 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
       return i === at ? "today" : "empty";
     });
     // on a break pact "I gave in" is an answer too: they're taking part
-    const started = checkedIn.length > 0 || days.includes("bad");
+    // good days from before mean they started long ago: the first day of a stretch asks them like any other day
+    const started = checkedIn.length > 0 || days.includes("bad") || !!before?.good[m.user_id];
+    const good = days.filter((d) => d === "good").length;
     people[m.user_id] = {
-      good: days.filter((d) => d === "good").length,
+      good,
+      total: good + (before?.good[m.user_id] ?? 0),
       days,
       here,
       started,
@@ -167,7 +177,8 @@ export function goodDaysState({ pact, members, checkins, misses, today }: GoodDa
     endDate,
     dayNumber: Math.min(Math.max(at + 1, 1), length),
     people,
-    between: Object.values(people).reduce((n, p) => n + p.good, 0),
+    between: Object.values(people).reduce((n, p) => n + p.good, before?.between ?? 0),
+    group: new Set([...Object.keys(people), ...Object.keys(before?.good ?? {})]).size > 1,
     possible: { total: off.filter((o) => !o).length },
     week,
   };
@@ -244,22 +255,24 @@ export function canRemind(g: GoodDays, userId: string): boolean {
 /**
  * Does a good day on `day` bring this person back ("Back on it")? Break: the day before was a bad one. Build: the day
  * before was empty, or nothing for 7 days on a weekly pact. Days off are looked past, and it's never their first good
- * day. The same before and after `day` itself is logged.
+ * day, in this stretch or an earlier one. It only looks for a gap inside this one: time off between two is just time off.
+ * The same before and after `day` itself is logged.
  */
 export function backOnIt(g: GoodDays, userId: string, day: Day = g.today): boolean {
   const at = diffDays(g.startDate, day);
-  const before = g.people[userId]?.days.slice(0, Math.max(0, at)) ?? [];
-  if (!before.includes("good")) return false;
+  const me = g.people[userId];
+  const before = me?.days.slice(0, Math.max(0, at)) ?? [];
+  if (!before.includes("good") && !(me && me.total > me.good)) return false;
   if (g.kind === "break") return before.findLast((d) => d !== "off") === "bad";
-  if (g.cadence === "weekly") return !before.slice(-7).includes("good");
+  if (g.cadence === "weekly") return before.length >= 7 && !before.slice(-7).includes("good");
   return before.findLast((d) => d !== "off") === "empty";
 }
 
-/** Someone's good days once these days are answered this way, for previews. On build pacts `did: false` empties the day. */
+/** Someone's number once these days are answered this way, for previews. On build pacts `did: false` empties the day. */
 export function goodDaysAfter(x: GoodDaysInput, userId: string, answers: { day: Day; did: boolean; value?: number | null }[]): number {
   const kept = <T extends { user_id: string; day: Day }>(rows: T[]) => rows.filter((r) => r.user_id !== userId || !answers.some((a) => a.day === r.day));
   const said = (did: boolean) => answers.filter((a) => a.did === did).map((a) => ({ user_id: userId, day: a.day, value: a.value ?? null }));
-  return goodDaysState({ ...x, checkins: [...kept(x.checkins), ...said(true)], misses: [...kept(x.misses), ...said(false)] }).people[userId]?.good ?? 0;
+  return goodDaysState({ ...x, checkins: [...kept(x.checkins), ...said(true)], misses: [...kept(x.misses), ...said(false)] }).people[userId]?.total ?? 0;
 }
 
 /** "1 good day", "15 good days" */

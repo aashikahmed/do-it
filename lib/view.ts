@@ -135,19 +135,26 @@ export function startsText(start: string, today: string) {
   return `Starts ${formatDay(start)}`;
 }
 
-export function progressText(b: Pick<PactBundle, "goodDays" | "pact" | "today">) {
+export function progressText(b: Pick<PactBundle, "goodDays" | "pact" | "today" | "next">) {
   const { goodDays: g, pact } = b;
   if (g.phase === "upcoming") return startsText(pact.start_date, b.today);
-  const round = pact.round > 1 ? `Round ${pact.round}` : "";
-  if (g.phase === "ended") return round ? `${round} finished` : "Finished";
+  // it carried on, so it isn't over: this is only where these days stop
+  if (g.phase === "ended") return b.next?.mine ? `Up to ${formatDay(g.endDate, { weekday: "long", day: "numeric", month: "short" })}` : "Finished";
   // weeks run from the pact's own start day, so always say which day this one ends
   const where = g.week ? `week ${g.week.number} of ${g.week.of}, ${weekEndsText(g.week.end, b.today)}` : `day ${g.dayNumber} of ${pact.duration_days}`;
-  return round ? `${round}, ${where}` : capitalize(where);
+  return capitalize(where);
 }
 
-/** "25 between you", once a group has any; null for solo pacts, where it would only repeat their own number */
-export function betweenText(g: Pick<GoodDays, "people" | "between">) {
-  return Object.keys(g.people).length > 1 && g.between > 0 ? `${g.between} between you` : null;
+/** "25 between you", once a group has any; null when it was only ever you, where it would repeat your own number */
+export function betweenText(g: Pick<GoodDays, "group" | "between">) {
+  return g.group && g.between > 0 ? `${g.between} between you` : null;
+}
+
+/** "24 good days in 30", or "27 more good days in 30" when there were some before */
+export function stretchText(g: GoodDays, me: string) {
+  const p = g.people[me];
+  const good = p?.good ?? 0;
+  return `${p && p.total > good ? `${good} more good ${good === 1 ? "day" : "days"}` : goodDaysText(good)} in ${g.possible.total}`;
 }
 
 /** act: something to do today. wait: someone else still has today to log. done: nothing left today. info: the rest. */
@@ -163,7 +170,7 @@ export function statusLine(b: PactBundle, me: string): { text: string; tone: Ton
   if (owesYesterdayAnswer(b, me)) return { text: "How did yesterday go?", tone: "act" };
   if (g.phase === "ended") {
     if (yesterdayAsk(b, me)) return { text: "That was the last day. You can still log it.", tone: "info" };
-    const total = `${goodDaysText(g.people[me]?.good ?? 0)} in ${g.possible.total}`;
+    const total = stretchText(g, me);
     const between = betweenText(g);
     return { text: between ? `${total}, and ${between}` : total, tone: "info" };
   }
@@ -176,9 +183,9 @@ export function statusLine(b: PactBundle, me: string): { text: string; tone: Ton
 
 const names = (people: { name: string }[]) => listNames(people.map((m) => firstName(m.name)));
 
-/** Someone who joined a pact the others already started. Not on the first day: everybody is new then. */
+/** Someone who joined a pact the others already started. Not on the first day: everybody is new then. Nor with days from before. */
 function isNew(g: GoodDays, me: string) {
-  return g.dayNumber > 1 && !g.people[me]?.started && Object.values(g.people).some((p) => p.here && p.started);
+  return g.dayNumber > 1 && !g.people[me]?.started && !g.people[me]?.total && Object.values(g.people).some((p) => p.here && p.started);
 }
 
 /** Daily build pacts: whose turn it is today. */
@@ -235,7 +242,7 @@ export function sinceDay(day: Day, today: Day) {
 function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
   const { goodDays: g, pact } = b;
   const mine = g.people[me];
-  const n = mine?.good ?? 0;
+  const n = mine?.total ?? 0;
   const today = dayKind(g, me, b.today);
   if (today === "off") return { text: "Day off today", tone: "info" };
   // they gave in: what they have is still theirs
@@ -245,21 +252,24 @@ function breakLine(b: PactBundle, me: string): { text: string; tone: Tone } {
     return pace === "met" ? { text: "Target met this week", tone: "done" } : { text: `${count} of ${target} this week`, tone: "info" };
   }
   if (n === 0) return { text: "A fresh start today", tone: "info" };
-  // "3 days without soda" would read as a run, and after a slip it isn't one. The card has the number itself already.
-  if (mine?.days.includes("bad")) return today === "good" ? { text: "Done for today", tone: "done" } : { text: `One more makes ${n + 1}`, tone: "info" };
+  // "3 days without soda" would read as a run, and after a slip or time off it isn't one. The card has the number itself already.
+  if (mine && (mine.days.includes("bad") || mine.total > mine.good)) return today === "good" ? { text: "Done for today", tone: "done" } : { text: `One more makes ${n + 1}`, tone: "info" };
   const days = n === 1 ? "day" : "days";
   return { text: pact.measure === "count" ? `${n} ${days} within your limit` : `${n} ${days} without ${inSentence(subjectOf(pact))}`, tone: "done" };
 }
 
-/** Go again brings everyone along, in the moment the new round is made: they didn't just join. */
+/** Keeping a pact going brings everyone along, in the moment the new stretch is made: they didn't just join. */
 export function cameAlong(pact: Pick<PactBundle["pact"], "round" | "created_at">, m: Pick<Member, "joined_at">) {
   return pact.round > 1 && Date.parse(m.joined_at) <= Date.parse(pact.created_at);
 }
 
 /** The roster's words for someone with no entry yet. */
 export function notStartedText(b: Pick<PactBundle, "pact" | "yesterday">, m: Pick<Member, "joined_at">) {
-  if (m.joined_at.slice(0, 10) < b.yesterday) return "Hasn't started yet";
-  return cameAlong(b.pact, m) ? "Not yet" : "Just joined";
+  const came = cameAlong(b.pact, m);
+  const joined = m.joined_at.slice(0, 10);
+  // more days can be added ahead of time: nobody is late before they begin
+  if ((came && b.pact.start_date > joined ? b.pact.start_date : joined) < b.yesterday) return "Hasn't started yet";
+  return came ? "Not yet" : "Just joined";
 }
 
 /** Break pacts: does this person still need to answer for yesterday? */

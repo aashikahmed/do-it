@@ -107,10 +107,10 @@ function metWeek(g: GoodDays, userId: string, day: Day) {
   return span.filter((k) => k === "good").length >= Math.min(g.perWeek, span.length);
 }
 
-/** a round can be changed until a week after it ends */
+/** a pact can be changed until a week after it ends */
 export const CHANGE_GRACE_DAYS = 7;
 
-/** can `me` change `day` with set_day()? Days that are over, inside the round, not a day off. Mirrors set_day() in SQL. */
+/** can `me` change `day` with set_day()? Days that are over, inside the pact, not a day off. Mirrors set_day() in SQL. */
 export function canChangeDay(
   pact: PactCore,
   member: Pick<MemberCore, "joined_on" | "left_on"> | undefined,
@@ -141,9 +141,9 @@ export function showsAsChanged(kind: Kind, hadCheckin: boolean, did: boolean | n
 }
 
 /** What your number becomes once these days are answered this way. Null when there's nothing to say: 0 stays 0. */
-export function previewText(b: Pick<PactBundle, "pact" | "allMembers" | "checkins" | "misses" | "today" | "goodDays">, me: string, answers: DayAnswer[]): { text: string; up: boolean } | null {
-  const before = b.goodDays.people[me]?.good ?? 0;
-  const after = goodDaysAfter({ pact: b.pact, members: b.allMembers, checkins: b.checkins, misses: b.misses, today: b.today }, me, answers);
+export function previewText(b: Pick<PactBundle, "pact" | "allMembers" | "checkins" | "misses" | "today" | "goodDays"> & Partial<Pick<PactBundle, "before">>, me: string, answers: DayAnswer[]): { text: string; up: boolean } | null {
+  const before = b.goodDays.people[me]?.total ?? 0;
+  const after = goodDaysAfter({ pact: b.pact, members: b.allMembers, checkins: b.checkins, misses: b.misses, today: b.today, before: b.before }, me, answers);
   if (after !== before) return { text: `That makes ${goodDaysText(after)}.`, up: after > before };
   return before ? { text: `Still ${goodDaysText(before)}.`, up: false } : null;
 }

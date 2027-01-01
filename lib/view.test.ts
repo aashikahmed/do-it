@@ -170,10 +170,12 @@ describe("before the start and after the end", () => {
 });
 
 describe("progressText", () => {
-  it("daily, and later rounds", () => {
+  it("daily, and one that carried on", () => {
     expect(progressText(on(18, { did: { a: [] } }))).toBe("Day 18 of 30");
-    expect(progressText(on(18, { did: { a: [] }, pact: { round: 2 } }))).toBe("Round 2, day 18 of 30");
-    expect(progressText(on(40, { did: { a: [] }, pact: { round: 2 } }))).toBe("Round 2 finished");
+    expect(progressText(on(18, { did: { a: [] }, pact: { round: 2 } }))).toBe("Day 18 of 30");
+    expect(progressText(on(40, { did: { a: [] } }))).toBe("Finished");
+    expect(progressText({ ...on(31, { did: { a: [] } }), next: { mine: true } as PactBundle["next"] })).toBe("Up to Monday, Nov 30");
+    expect(progressText({ ...on(31, { did: { a: [] } }), next: { mine: false } as PactBundle["next"] })).toBe("Finished");
     expect(progressText(on(0, { did: { a: [] } }))).toBe("Starts tomorrow");
   });
 
@@ -255,17 +257,19 @@ describe("inviteText", () => {
 
 describe("someone with no entry yet", () => {
   const made = "2026-11-10T09:00:00.123456+00:00";
-  const text = (round: number, joined_at: string, yesterday = d(9)) => notStartedText({ pact: { round, created_at: made } as PactBundle["pact"], yesterday }, { joined_at });
+  const text = (round: number, joined_at: string, yesterday = d(9), start = d(10)) => notStartedText({ pact: { round, created_at: made, start_date: start } as PactBundle["pact"], yesterday }, { joined_at });
 
-  it("just joined, unless they came along from the round before", () => {
+  it("just joined, unless they came along from the stretch before", () => {
     expect(text(1, made)).toBe("Just joined");
     expect(text(2, made)).toBe("Not yet");
-    // joined round 2 with the link
+    // joined the second stretch with the link
     expect(text(2, "2026-11-10T11:30:00+00:00")).toBe("Just joined");
   });
 
   it("hasn't started, after a day or two", () => {
     expect(text(1, made, d(11))).toBe("Hasn't started yet");
     expect(text(2, made, d(11))).toBe("Hasn't started yet");
+    // the days were added three days ahead: the first one isn't late
+    expect(text(2, made, d(12), d(13))).toBe("Not yet");
   });
 });

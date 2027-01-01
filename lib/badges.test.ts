@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeLine, badgeMoment, badgeNews, buildBadges, hasShelf, MILESTONES, topBadge } from "./badges";
+import { badgeFor, badgeLine, badgeMoment, badgeNews, buildBadges, hasShelf, MILESTONES, topBadge } from "./badges";
 import { addDays } from "./dates";
 import { goodDaysState } from "./good-days";
 import type { PactCore } from "./streak";
@@ -101,5 +101,42 @@ describe("celebrating a badge", () => {
 
   it("doesn't count down to the very first badge", () => {
     expect(badgeLine({ earned: [], next: { m: 1, need: 1, progress: 0, bonus: false }, finish: { on: null } })).toBe("Your first good day earns a badge");
+  });
+});
+
+describe("badges over more than one stretch", () => {
+  // 24 good days from 1 November, then a second stretch from 1 December
+  const first = goodDaysState({ pact: run, members: [{ user_id: ME, joined_on: d(1) }], checkins: seq(1, 24).map((n) => ({ user_id: ME, day: d(n) })), misses: [], today: d(31) });
+  const before = [{ start: d(1), end: d(30), days: first.people[ME].days, good: 24 }];
+  const second = (today: number, good: number[]) => {
+    const pact = { ...run, start_date: d(31) };
+    const g = goodDaysState({ pact, members: [{ user_id: ME, joined_on: d(31) }], checkins: good.map((n) => ({ user_id: ME, day: d(n) })), misses: [], today: d(today), before: { good: { [ME]: 24 }, between: 24 } });
+    return buildBadges(pact, g, ME, before);
+  };
+
+  it("count the whole number, with the day each was really earned", () => {
+    const b = second(37, seq(31, 36));
+    expect(b.good).toBe(30);
+    expect(earned(b)).toEqual([[1, d(1)], [3, d(3)], [7, d(7)], [10, d(10)], [14, d(14)], [21, d(21)], [30, d(36)]]);
+    expect(b.next).toMatchObject({ m: 40, need: 10 });
+    expect(b.all.at(-1)?.m).toBe(50);
+  });
+
+  it("the finish one is from the first time they finished", () => {
+    expect(second(37, []).finish).toEqual({ on: d(30) });
+    expect(second(70, seq(31, 60)).finish).toEqual({ on: d(30) });
+  });
+
+  it("only what's new is celebrated", () => {
+    expect(badgeFor(24)).toBe(21);
+    // the first look since the days were added up
+    expect(badgeNews({ top: 21, seen: null, ended: false, opening: true, brought: 21 })).toEqual({ celebrate: null, seen: 21 });
+    // seen on another device, or kept as 0
+    expect(badgeNews({ top: 21, seen: 0, ended: false, opening: true, brought: 21 })).toEqual({ celebrate: null, seen: 21 });
+    expect(badgeNews({ top: 30, seen: 21, ended: false, opening: false, brought: 21 })).toEqual({ celebrate: 30, seen: 30 });
+  });
+
+  it("go up to a year", () => {
+    expect(MILESTONES.slice(-6)).toEqual([90, 120, 150, 180, 250, 365]);
   });
 });

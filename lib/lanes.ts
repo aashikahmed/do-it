@@ -1,5 +1,5 @@
 import { diffDays, type Day } from "./dates";
-import type { GoodDays } from "./good-days";
+import type { DayKind, GoodDays } from "./good-days";
 import type { PactCore } from "./streak";
 
 export type PactColorName = "blue" | "sun" | "ember" | "mint" | "violet" | "rose";
@@ -59,8 +59,11 @@ export interface Lane {
   segs: LaneSeg[];
   /** where their runner stands, in days from the start: today's start, or its end once they've logged today */
   pos: number;
-  /** their good days */
+  /** their good days in this lap, and their whole number */
   good: number;
+  total: number;
+  /** their good days in the lap before, as shares of that lap (0 to 1); empty for someone new */
+  last: { from: number; to: number }[];
 }
 
 export interface LanesModel {
@@ -86,10 +89,23 @@ type Inputs = {
   me: string;
   today: Day;
   light?: boolean;
+  /** everyone's days in the lap before (Before.last) */
+  last?: Record<string, DayKind[]> | null;
 };
 
+/** the runs of good days, as shares of the whole */
+function runs(days: DayKind[]) {
+  const out: { from: number; to: number }[] = [];
+  days.forEach((d, i) => {
+    if (d !== "good") return;
+    if (i && days[i - 1] === "good") out[out.length - 1].to = (i + 1) / days.length;
+    else out.push({ from: i / days.length, to: (i + 1) / days.length });
+  });
+  return out;
+}
+
 /** Everyone's lane: a stretch per run of good days, and where their runner stands today. Runners move with the days passed. */
-export function buildLanes({ pact, goodDays, members, me, today, light = false }: Inputs): LanesModel {
+export function buildLanes({ pact, goodDays, members, me, today, light = false, last = null }: Inputs): LanesModel {
   const total = pact.duration_days;
   const order = [...members].sort((a, b) => a.joined_at.localeCompare(b.joined_at) || a.user_id.localeCompare(b.user_id));
   const colorOf = new Map(order.map((m, i) => [m.user_id, laneColor(pact.color, i, light)]));
@@ -120,6 +136,8 @@ export function buildLanes({ pact, goodDays, members, me, today, light = false }
       segs,
       pos: ended ? total : Math.min(total, todayAt + (loggedToday ? 1 : 0)),
       good: person?.good ?? 0,
+      total: person?.total ?? 0,
+      last: runs(last?.[m.user_id] ?? []),
     };
   });
 

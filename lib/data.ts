@@ -6,7 +6,8 @@ import { addDays, hourIn, todayIn, type Day } from "./dates";
 import { goodDaysState, type GoodDays } from "./good-days";
 import type { Cadence, Kind } from "./streak";
 import type { Direction, Measure } from "./measure";
-import { buildSeries, seriesIds, type RoundLink, type Series } from "./rounds";
+import { NOTHING_BEFORE, buildBefore, onlyFor, type Before, type EarlierData, type NextStretch } from "./rounds";
+import { createAdminClient } from "./supabase/admin";
 import type { DayChange } from "./activity";
 import type { PactEdit } from "./edit";
 
@@ -30,7 +31,7 @@ export interface Pact {
   invite_code: string;
   created_by: string;
   created_at: string;
-  /** the round this one follows ("Go again"); null for a first round */
+  /** the stretch this one carries on from ("Keep going"); null for a first one */
   previous_id: string | null;
   round: number;
   /** build (do something) or break (stop or cut down) */
@@ -114,6 +115,10 @@ export interface PactBundle {
   canAnswerToday: boolean;
   /** everyone's good days, and where the pact is (lib/good-days.ts) */
   goodDays: GoodDays;
+  /** what came before, if it's been kept going (lib/rounds.ts) */
+  before: Before;
+  /** the stretch after this one, once someone added more days */
+  next: NextStretch | null;
   today: Day;
   yesterday: Day;
 }
@@ -155,11 +160,25 @@ export async function fetchAll<T>(build: () => any): Promise<{ data: T[]; error:
   }
 }
 
-/** Load pacts plus everything needed to render them in one parallel round-trip (RLS scopes to the caller's pacts; the admin pages pass the service-role client to load every pact). */
-export async function loadBundles(supabase: SupabaseClient, pactIds?: string | string[]) {
+/**
+ * What came before these pacts and after them, in one query: `user`'s own pacts, or some `pacts`, or both. Uses the service
+ * role, because a partner's number and the total between everyone include stretches the viewer wasn't in. Never send
+ * what this returns to a browser: buildBefore() and onlyFor() turn it into what someone may see.
+ */
+export async function loadEarlier(o: { user?: string; pacts?: string[] }): Promise<EarlierData> {
+  const { data, error } = await createAdminClient().rpc("earlier_stretches", { p_user: o.user ?? null, p_pacts: o.pacts ?? null });
+  if (error) throw new Error(error.message);
+  return data as EarlierData;
+}
+
+/**
+ * Load pacts plus everything needed to render them in one parallel round-trip (RLS scopes to the caller's pacts; the admin pages pass the service-role client to load every pact).
+ * `me`: also add up what came before each pact, for this person's screen, in the same round-trip.
+ */
+export async function loadBundles(supabase: SupabaseClient, pactIds?: string | string[], me?: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- narrows any query builder to the given pacts
   const scope = (q: any, col: string) => (pactIds === undefined ? q : typeof pactIds === "string" ? q.eq(col, pactIds) : q.in(col, pactIds));
-  const [pacts, members, checkins, nudges, misses, hearts, changes] = await Promise.all([
+  const [pacts, members, checkins, nudges, misses, hearts, changes, earlier] = await Promise.all([
     scope(supabase.from("pacts").select("*"), "id"),
     scope(supabase.from("pact_members").select("pact_id,user_id,joined_on,joined_at,left_on,target,profile:profiles(display_name,avatar_url,timezone)"), "pact_id"),
     fetchAll<Checkin>(() =>
@@ -175,6 +194,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
     fetchAll<Row>(() =>
       scope(supabase.from("day_changes").select("pact_id,user_id,day,before,before_value,after,after_value,created_at"), "pact_id").order("created_at").order("id"),
     ),
+    me ? loadEarlier({ user: me, pacts: typeof pactIds === "string" ? [pactIds] : pactIds }) : null,
   ]);
   for (const r of [pacts, members, checkins, nudges, misses, hearts, changes]) if (r.error) throw new Error(r.error.message);
 
@@ -200,6 +220,7 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
     const calls = ((misses.data ?? []) as Row[])
       .filter((x) => x.pact_id === pact.id)
       .map((x) => ({ user_id: x.user_id as string, day: x.day as Day, created_at: x.created_at as string }));
+    const before = earlier && me ? buildBefore(pact, earlier.before, me, today) : NOTHING_BEFORE;
     const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return {
       pact: { ...pact, target: pact.target === null ? null : Number(pact.target), limit_step: pact.limit_step === null ? null : Number(pact.limit_step) },
@@ -223,7 +244,9 @@ export async function loadBundles(supabase: SupabaseClient, pactIds?: string | s
         .filter((h) => h.pact_id === pact.id)
         .map((h) => ({ checkin_id: h.checkin_id as string, from_user: h.from_user as string, kind: h.kind === "fire" ? "fire" : "heart", created_at: h.created_at as string })),
       canAnswerToday: canAnswerToday(pact),
-      goodDays: goodDaysState({ pact, members: ms.map((m) => ({ ...m, joined_day: todayIn(pact.timezone, new Date(m.joined_at)) })), checkins: cs, misses: calls, today }),
+      goodDays: goodDaysState({ pact, members: ms.map((m) => ({ ...m, joined_day: todayIn(pact.timezone, new Date(m.joined_at)) })), checkins: cs, misses: calls, today, before }),
+      before: onlyFor(before, ms.map((m) => m.user_id)),
+      next: earlier?.next.find((n) => n.previous_id === pact.id) ?? null,
       today,
       yesterday: addDays(today, -1),
     };
@@ -239,23 +262,13 @@ export async function getMe(supabase: SupabaseClient, userId: string): Promise<M
 
 export async function getHome() {
   const { supabase, userId } = await requireUser();
-  const [me, bundles] = await Promise.all([getMe(supabase, userId), loadBundles(supabase)]);
+  const [me, bundles] = await Promise.all([getMe(supabase, userId), loadBundles(supabase, undefined, userId)]);
   return { me, bundles };
 }
 
-export async function getPact(id: string): Promise<{ me: Me; bundle: PactBundle | null; series: Series | null; at: number }> {
+export async function getPact(id: string): Promise<{ me: Me; bundle: PactBundle | null; at: number }> {
   const { supabase, userId, at } = await requireUser();
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return { me: await getMe(supabase, userId), bundle: null, series: null, at };
-  const [me, bundles, links] = await Promise.all([
-    getMe(supabase, userId),
-    loadBundles(supabase, id),
-    supabase.from("pacts").select("id,previous_id,round").returns<RoundLink[]>(),
-  ]);
-  const bundle = bundles[0] ?? null;
-  if (!bundle) return { me, bundle, series: null, at };
-  // other rounds of the same pact (Go again): one more round-trip, only when there are any
-  const ids = seriesIds(links.data ?? [], id);
-  if (ids.length < 2) return { me, bundle, series: null, at };
-  const others = await loadBundles(supabase, ids.filter((x) => x !== id));
-  return { me, bundle, series: buildSeries([bundle, ...others], ids, id, userId), at };
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { me: await getMe(supabase, userId), bundle: null, at };
+  const [me, bundles] = await Promise.all([getMe(supabase, userId), loadBundles(supabase, id, userId)]);
+  return { me, bundle: bundles[0] ?? null, at };
 }

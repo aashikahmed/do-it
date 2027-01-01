@@ -25,12 +25,17 @@ export interface TilesModel {
   week: { from: number; to: number };
 }
 
-export function buildTiles(g: GoodDays, userId: string): TilesModel {
-  const days = g.people[userId]?.days ?? [];
-  const tiles = days.map((kind, i) => {
-    const day = addDays(g.startDate, i);
+/** One tile a day, from `start` on. Earlier stretches are drawn from these too. */
+export function tilesOf(start: Day, days: DayKind[]): Tile[] {
+  return days.map((kind, i) => {
+    const day = addDays(start, i);
     return { day, look: LOOK[kind], label: `${formatDay(day, { weekday: "long", day: "numeric", month: "long" })}: ${SAYS[kind]}` };
   });
+}
+
+export function buildTiles(g: GoodDays, userId: string): TilesModel {
+  const days = g.people[userId]?.days ?? [];
+  const tiles = tilesOf(g.startDate, days);
   const at = Math.max(0, Math.min(tiles.length, diffDays(g.startDate, g.today)));
   const answered = at < days.length && (days[at] === "good" || days[at] === "bad");
   const from = Math.floor(Math.min(at, Math.max(0, tiles.length - 1)) / 7) * 7;
