@@ -23,7 +23,8 @@ create trigger pacts_no_overlap before insert or update of start_date, duration_
 
 -- Deleting a stretch in the middle takes its own days away and nothing else: the one after it follows the one before.
 -- The name matters: it has to run before the foreign key's "on delete set null" (RI_…), which would lose the link.
--- After the delete, so previous_id stays unique.
+-- After the delete, so previous_id stays unique. One at a time: deleting several neighbours in one statement would
+-- lose the link to the one before them. Nothing in the app does that.
 create function public.pacts_relink() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -130,12 +131,40 @@ begin
   end if;
 end $$;
 
+-- Same as 20261127000000_explore.sql, plus: a number set while more days are already added goes along to them, as it does
+-- when they're added after. That includes someone who joins in the last days: join_next_stretch() has put them in both by
+-- the time they pick one. Only where the same thing is counted, and not if those days are a level up that passes it.
+create or replace function public.set_my_number(p_pact uuid, p_target numeric) returns void
+language plpgsql security definer set search_path = public as $$
+declare p pacts;
+begin
+  -- the row lock the check-in guard takes, so a number and a first check-in can't cross
+  select * into p from pacts where id = p_pact for update;
+  if auth.uid() is null or p.id is null or not public.is_member(p_pact) then raise exception 'Pact not found'; end if;
+  if p.kind <> 'build' or p.measure = 'none' then raise exception 'This pact has no number to set'; end if;
+  if (now() at time zone p.timezone)::date > p.start_date + p.duration_days - 1 then raise exception 'This pact has already finished'; end if;
+  if exists (select 1 from checkins where pact_id = p_pact and user_id = auth.uid())
+     or exists (select 1 from day_changes where pact_id = p_pact and user_id = auth.uid()) then
+    raise exception 'You''ve checked in, so your number stays for this round';
+  end if;
+  update pact_members set target = p_target where pact_id = p_pact and user_id = auth.uid() and left_on is null;
+  update pact_members m
+    set target = case when n.idea_level is distinct from p.idea_level and n.target is not null
+                       and (p_target = 0 or (n.direction = 'up' and p_target < n.target) or (n.direction = 'down' and p_target > n.target))
+                      then null else p_target end
+    from pacts n
+    where n.previous_id = p_pact and n.start_date > (now() at time zone n.timezone)::date
+      and n.measure = p.measure and n.unit is not distinct from p.unit and n.direction = p.direction
+      and m.pact_id = n.id and m.user_id = auth.uid() and m.left_on is null;
+end $$;
+
 -- ───────────────────────── what came before ─────────────────────────
 -- Everything lib/rounds.ts needs to add up earlier stretches, in one call that runs next to the page's other queries:
 --   before: each stretch before the given pacts, with who was in it and what they logged
 --   next:   the stretch after each of them
--- For one person's pacts (p_user), some pacts (p_pacts), or both. `mine` is whether p_user is in that stretch now, which
--- is what row level security lets them open.
+-- For one person's pacts (p_user), some pacts (p_pacts), or both. With p_user alone, `before` leaves out the stretches
+-- they're in: home loads all of those anyway. `mine` is whether p_user is in that stretch now, which is what row level
+-- security lets them open.
 -- It reads stretches the person wasn't in, because the total between everyone and a partner's number include them. So
 -- it's for the server only (service role): the app turns those into totals and never sends their days to anyone.
 create function public.earlier_stretches(p_user uuid, p_pacts uuid[]) returns jsonb
@@ -163,7 +192,8 @@ language sql stable security definer set search_path = public as $$
                               from checkins c where c.pact_id = p.id), '[]'::jsonb),
         'misses', coalesce((select jsonb_agg(jsonb_build_object('user_id', x.user_id, 'day', x.day))
                             from misses x where x.pact_id = p.id), '[]'::jsonb)))
-      from pacts p where p.id in (select id from chain)), '[]'::jsonb),
+      from pacts p where p.id in (select id from chain)
+        and not (p_pacts is null and exists (select 1 from pact_members m where m.pact_id = p.id and m.user_id = p_user and m.left_on is null))), '[]'::jsonb),
     'next', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', n.id, 'previous_id', n.previous_id, 'start_date', n.start_date, 'duration_days', n.duration_days,
